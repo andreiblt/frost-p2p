@@ -1,0 +1,11 @@
+[package]
+name = "frost"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+frost-ristretto255 = "2.2.0"
+libp2p = { version = "0.54", features = ["noise", "ping", "tcp", "tokio", "yamux"] }
+futures = "0.3.30"
+tokio = { version = "1.37.0", features = ["full"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
