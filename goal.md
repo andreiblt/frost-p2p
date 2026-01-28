@@ -4,19 +4,19 @@
   - [x] noise
   - [x] yamux
   - [x] request-response
-  - [ ] identify
+  - [x] identify
   - [x] ping
   - [ ] relay (later)
   - [ ] dcutr (later)
   - [ ] autonat (later)
 
 - [ ] Implement a P2pComms module (parallel to the HTTP module)
-  - [ ] Build a Swarm that uses:
+  - [x] Build a Swarm that uses:
     - [x] TCP transport
     - [x] Noise security upgrade (XX)
     - [x] stream muxer (yamux)
-    - [ ] identify behaviour
-    - [ ] ping behaviour
+    - [x] identify behaviour
+    - [x] ping behaviour
     - [x] request_response::Behaviour for FROST
 
 - [ ] Implement a message envelope (route + sanity-check)
