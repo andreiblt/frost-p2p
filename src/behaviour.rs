@@ -7,10 +7,22 @@ use libp2p::{
     request_response::{self, json},
     swarm::NetworkBehaviour,
 };
-
-use crate::comms::{FrostReq, FrostRes};
+use serde::{Deserialize, Serialize};
 
 const PROTOCOL_VERSION: &str = "/frost/0.0.1";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FrostReq {
+    pub message_id: String,
+    pub payload: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FrostRes {
+    pub message_id: String,
+    pub ok: bool,
+    pub reason: Option<String>,
+}
 
 #[derive(NetworkBehaviour)]
 #[behaviour(out_event = "FrostEvent")]
