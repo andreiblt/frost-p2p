@@ -1,8 +1,8 @@
 use futures::StreamExt;
 use libp2p::{
-    Multiaddr, StreamProtocol, SwarmBuilder,
+    Multiaddr, StreamProtocol, SwarmBuilder, identify,
     identity::Keypair,
-    mdns, noise,
+    mdns, noise, ping,
     request_response::{self, json},
     swarm::SwarmEvent,
     tcp, yamux,
@@ -15,6 +15,8 @@ use crate::{
     comms::{FrostReq, FrostRes},
 };
 
+const PROTOCOL_VERSION: &str = "/frost/0.0.1";
+
 mod behaviour;
 mod comms;
 
@@ -26,7 +28,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let rr = json::Behaviour::<FrostReq, FrostRes>::new(
         [(
-            StreamProtocol::new("/frost/0.0.1"),
+            StreamProtocol::new(PROTOCOL_VERSION),
             request_response::ProtocolSupport::Full,
         )],
         request_response::Config::default().with_request_timeout(Duration::from_secs(10)),
@@ -47,6 +49,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
             },
             peer_id,
         )?,
+        identify: identify::Behaviour::new(identify::Config::new(
+            PROTOCOL_VERSION.to_string(),
+            auth_keys.public(),
+        )),
+        ping: ping::Behaviour::default(),
     };
 
     let mut swarm = SwarmBuilder::with_existing_identity(auth_keys)
@@ -73,7 +80,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             SwarmEvent::Behaviour(FrostEvent::Mdns(mdns::Event::Discovered(list))) => {
                 // add to store
                 for (id, addr) in list {
-                    println!("Discovered: {id}, {addr}");
+                    println!("Discovered: {id}");
                     swarm.add_peer_address(id, addr.clone());
                     let _ = swarm.dial(addr); // good for LAN demos
                 }
@@ -83,6 +90,31 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     println!("mDNS expired: {peer} @ {addr}");
                     // optionally: if you maintain your own map, remove it here
                 }
+            }
+            SwarmEvent::Behaviour(FrostEvent::Ping(ping::Event {
+                peer,
+                connection,
+                result,
+            })) => match result {
+                Ok(duration) => {
+                    println!("Ping {peer} with {connection}: OK, {duration:?}");
+                }
+                Err(failure) => {
+                    println!("Ping {peer} with {connection}: ERR, {failure}");
+                }
+            },
+            SwarmEvent::Behaviour(FrostEvent::Identify(identify::Event::Sent {
+                connection_id,
+                peer_id,
+            })) => {
+                println!("Sent identify {connection_id} as {peer_id}");
+            }
+            SwarmEvent::Behaviour(FrostEvent::Identify(identify::Event::Pushed {
+                connection_id,
+                peer_id,
+                .. // info
+            })) => {
+                println!("Pushed identify {connection_id} as {peer_id}");
             }
             SwarmEvent::ConnectionEstablished { peer_id, .. } => {
                 let req = FrostReq {
@@ -101,7 +133,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                         request,
                         channel,
                     } => {
-                        println!("Got req {request_id} from {peer}: {request:?}");
+                        println!("Got req {request_id} from {peer}");
                         let res = FrostRes {
                             message_id: request.message_id,
                             ok: true,
@@ -110,11 +142,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
                         let _ = swarm.behaviour_mut().rr.send_response(channel, res); // handle this
                     }
-                    request_response::Message::Response {
-                        request_id,
-                        response,
-                    } => {
-                        println!("Got res {request_id} from {peer}: {response:?}");
+                    request_response::Message::Response { request_id, .. } => {
+                        println!("Got res {request_id} from {peer}");
                     }
                 }
             }
