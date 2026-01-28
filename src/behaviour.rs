@@ -1,6 +1,16 @@
-use libp2p::{identify, mdns, ping, request_response, swarm::NetworkBehaviour};
+use std::{error::Error, time::Duration};
+
+use libp2p::{
+    StreamProtocol, identify,
+    identity::Keypair,
+    mdns, ping,
+    request_response::{self, json},
+    swarm::NetworkBehaviour,
+};
 
 use crate::comms::{FrostReq, FrostRes};
+
+const PROTOCOL_VERSION: &str = "/frost/0.0.1";
 
 #[derive(NetworkBehaviour)]
 #[behaviour(out_event = "FrostEvent")]
@@ -40,5 +50,40 @@ impl From<ping::Event> for FrostEvent {
 impl From<identify::Event> for FrostEvent {
     fn from(e: identify::Event) -> Self {
         FrostEvent::Identify(e)
+    }
+}
+
+impl FrostBehaviour {
+    pub fn new(keypair: &Keypair) -> Result<Self, Box<dyn Error>> {
+        let peer_id = keypair.public().to_peer_id();
+
+        let rr = json::Behaviour::<FrostReq, FrostRes>::new(
+            [(
+                StreamProtocol::new(PROTOCOL_VERSION),
+                request_response::ProtocolSupport::Full,
+            )],
+            request_response::Config::default().with_request_timeout(Duration::from_secs(10)),
+        );
+
+        let mdns = mdns::tokio::Behaviour::new(
+            mdns::Config {
+                query_interval: Duration::from_secs(5),
+                ttl: Duration::from_secs(60),
+                ..Default::default()
+            },
+            peer_id,
+        )?;
+
+        let identify = identify::Behaviour::new(identify::Config::new(
+            PROTOCOL_VERSION.to_string(),
+            keypair.public(),
+        ));
+
+        Ok(Self {
+            rr,
+            mdns,
+            identify,
+            ping: ping::Behaviour::default(),
+        })
     }
 }

@@ -1,21 +1,25 @@
+use std::{error::Error, time::Duration};
+
 use futures::StreamExt;
 use libp2p::{
-    Multiaddr, StreamProtocol, SwarmBuilder, identify,
+    identify,
     identity::Keypair,
-    mdns, noise, ping,
-    request_response::{self, json},
+    mdns,
+    noise,
+    ping,
+    request_response,
     swarm::SwarmEvent,
-    tcp, yamux,
+    tcp,
+    yamux,
+    Multiaddr,
+    SwarmBuilder,
 };
-use std::{error::Error, time::Duration};
 use tracing_subscriber::EnvFilter;
 
-use crate::{
-    behaviour::{FrostBehaviour, FrostEvent},
-    comms::{FrostReq, FrostRes},
-};
+use crate::behaviour::{FrostBehaviour, FrostEvent};
+use crate::comms::{FrostReq, FrostRes};
 
-const PROTOCOL_VERSION: &str = "/frost/0.0.1";
+const LISTEN_ADDR: &str = "/ip4/0.0.0.0/tcp/0";
 
 mod behaviour;
 mod comms;
@@ -26,35 +30,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .with_env_filter(EnvFilter::from_default_env())
         .try_init();
 
-    let rr = json::Behaviour::<FrostReq, FrostRes>::new(
-        [(
-            StreamProtocol::new(PROTOCOL_VERSION),
-            request_response::ProtocolSupport::Full,
-        )],
-        request_response::Config::default().with_request_timeout(Duration::from_secs(10)),
-    );
-
     let auth_keys = Keypair::generate_ed25519();
     let peer_id = auth_keys.public().to_peer_id();
-    let f_peer_id = peer_id.to_base58();
-    println!("peerId: {f_peer_id:?}");
+    println!("peerId: {peer_id}");
 
-    let behaviour = FrostBehaviour {
-        rr,
-        mdns: mdns::tokio::Behaviour::new(
-            mdns::Config {
-                query_interval: Duration::from_secs(5),
-                ttl: Duration::from_secs(60),
-                ..Default::default()
-            },
-            peer_id,
-        )?,
-        identify: identify::Behaviour::new(identify::Config::new(
-            PROTOCOL_VERSION.to_string(),
-            auth_keys.public(),
-        )),
-        ping: ping::Behaviour::default(),
-    };
+    let behaviour = FrostBehaviour::new(&auth_keys)?;
 
     let mut swarm = SwarmBuilder::with_existing_identity(auth_keys)
         .with_tokio()
@@ -63,11 +43,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
             noise::Config::new,
             yamux::Config::default,
         )?
-        .with_behaviour(|_| behaviour)? // maybe add everything in the closure
+        .with_behaviour(|_| behaviour)?
         .with_swarm_config(|cfg| cfg.with_idle_connection_timeout(Duration::from_secs(u64::MAX)))
         .build();
 
-    swarm.listen_on("/ip4/0.0.0.0/tcp/0".parse()?)?;
+    swarm.listen_on(LISTEN_ADDR.parse()?)?;
 
     if let Some(addr) = std::env::args().nth(1) {
         let remote: Multiaddr = addr.parse()?;
