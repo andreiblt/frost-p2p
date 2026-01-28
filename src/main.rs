@@ -4,7 +4,7 @@ use futures::StreamExt;
 use libp2p::{Multiaddr, SwarmBuilder, identity::Keypair, noise, swarm::SwarmEvent, tcp, yamux};
 use tracing_subscriber::EnvFilter;
 
-use frost::behaviour::{FrostBehaviour, FrostEvent, FrostReq};
+use frost::behaviour::{FrostBehaviour, FrostEvent, FrostReq, MessageType};
 use frost::handlers::{handle_identify, handle_mdns, handle_ping, handle_request_response};
 
 const LISTEN_ADDR: &str = "/ip4/0.0.0.0/tcp/0";
@@ -53,6 +53,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
             SwarmEvent::ConnectionEstablished { peer_id, .. } => {
                 let req = FrostReq {
                     message_id: format!("Hello from {peer_id}"),
+                    protocol_v: "/frost/0.0.1".to_string(),
+                    session_id: 0,
+                    msg_kind: MessageType::Invite,
                     payload: b"ping".to_vec(),
                 };
                 swarm.behaviour_mut().rr.send_request(&peer_id, req);

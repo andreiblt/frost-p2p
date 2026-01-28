@@ -1,4 +1,4 @@
-use frost::behaviour::{FrostBehaviour, FrostEvent, FrostReq, FrostRes};
+use frost::behaviour::{FrostBehaviour, FrostEvent, FrostReq, FrostRes, MessageType};
 use futures::StreamExt;
 use libp2p::{
     SwarmBuilder, identity::Keypair, noise, request_response, swarm::SwarmEvent, tcp, yamux,
@@ -81,6 +81,9 @@ async fn request_response_roundtrip() {
                             if !request_sent {
                                 let req = FrostReq {
                                     message_id: format!("hello-{peer_id}"),
+                                    protocol_v: "/frost/0.0.1".to_string(),
+                                    session_id: 0,
+                                    msg_kind: MessageType::Invite,
                                     payload: b"ping".to_vec(),
                                 };
                                 swarm_b.behaviour_mut().rr.send_request(&peer_id, req);
