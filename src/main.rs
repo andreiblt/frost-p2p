@@ -1,6 +1,8 @@
 use futures::StreamExt;
 use libp2p::{
-    Multiaddr, StreamProtocol, SwarmBuilder, noise,
+    Multiaddr, StreamProtocol, SwarmBuilder,
+    identity::Keypair,
+    mdns, noise,
     request_response::{self, json},
     swarm::SwarmEvent,
     tcp, yamux,
@@ -8,8 +10,12 @@ use libp2p::{
 use std::{error::Error, time::Duration};
 use tracing_subscriber::EnvFilter;
 
-use crate::comms::{CustomReq, CustomRes};
+use crate::{
+    behaviour::{FrostBehaviour, FrostEvent},
+    comms::{FrostReq, FrostRes},
+};
 
+mod behaviour;
 mod comms;
 
 #[tokio::main]
@@ -18,7 +24,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .with_env_filter(EnvFilter::from_default_env())
         .try_init();
 
-    let rr = json::Behaviour::<CustomReq, CustomRes>::new(
+    let rr = json::Behaviour::<FrostReq, FrostRes>::new(
         [(
             StreamProtocol::new("/frost/0.0.1"),
             request_response::ProtocolSupport::Full,
@@ -26,18 +32,35 @@ async fn main() -> Result<(), Box<dyn Error>> {
         request_response::Config::default().with_request_timeout(Duration::from_secs(10)),
     );
 
-    let mut swarm = SwarmBuilder::with_new_identity()
+    let auth_keys = Keypair::generate_ed25519();
+    let peer_id = auth_keys.public().to_peer_id();
+    let f_peer_id = peer_id.to_base58();
+    println!("peerId: {f_peer_id:?}");
+
+    let behaviour = FrostBehaviour {
+        rr,
+        mdns: mdns::tokio::Behaviour::new(
+            mdns::Config {
+                query_interval: Duration::from_secs(5),
+                ttl: Duration::from_secs(60),
+                ..Default::default()
+            },
+            peer_id,
+        )?,
+    };
+
+    let mut swarm = SwarmBuilder::with_existing_identity(auth_keys)
         .with_tokio()
         .with_tcp(
             tcp::Config::default(),
             noise::Config::new,
             yamux::Config::default,
         )?
-        .with_behaviour(|_| rr)?
+        .with_behaviour(|_| behaviour)? // maybe add everything in the closure
         .with_swarm_config(|cfg| cfg.with_idle_connection_timeout(Duration::from_secs(u64::MAX)))
         .build();
 
-    swarm.listen_on("/ip4/0.0.0.0/tcp/24915".parse()?)?;
+    swarm.listen_on("/ip4/0.0.0.0/tcp/0".parse()?)?;
 
     if let Some(addr) = std::env::args().nth(1) {
         let remote: Multiaddr = addr.parse()?;
@@ -47,14 +70,31 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     loop {
         match swarm.select_next_some().await {
+            SwarmEvent::Behaviour(FrostEvent::Mdns(mdns::Event::Discovered(list))) => {
+                // add to store
+                for (id, addr) in list {
+                    println!("Discovered: {id}, {addr}");
+                    swarm.add_peer_address(id, addr.clone());
+                    let _ = swarm.dial(addr); // good for LAN demos
+                }
+            }
+            SwarmEvent::Behaviour(FrostEvent::Mdns(mdns::Event::Expired(list))) => {
+                for (peer, addr) in list {
+                    println!("mDNS expired: {peer} @ {addr}");
+                    // optionally: if you maintain your own map, remove it here
+                }
+            }
             SwarmEvent::ConnectionEstablished { peer_id, .. } => {
-                let req = CustomReq {
+                let req = FrostReq {
                     message_id: format!("Hello from {peer_id}"),
                     payload: b"ping".to_vec(),
                 };
-                swarm.behaviour_mut().send_request(&peer_id, req);
+                swarm.behaviour_mut().rr.send_request(&peer_id, req);
             }
-            SwarmEvent::Behaviour(request_response::Event::Message { peer, message }) => {
+            SwarmEvent::Behaviour(FrostEvent::RR(request_response::Event::Message {
+                peer,
+                message,
+            })) => {
                 match message {
                     request_response::Message::Request {
                         request_id,
@@ -62,13 +102,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
                         channel,
                     } => {
                         println!("Got req {request_id} from {peer}: {request:?}");
-                        let res = CustomRes {
+                        let res = FrostRes {
                             message_id: request.message_id,
                             ok: true,
                             reason: None,
                         };
 
-                        let _ = swarm.behaviour_mut().send_response(channel, res); // handle this
+                        let _ = swarm.behaviour_mut().rr.send_response(channel, res); // handle this
                     }
                     request_response::Message::Response {
                         request_id,
