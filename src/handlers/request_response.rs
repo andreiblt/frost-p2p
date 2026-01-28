@@ -14,12 +14,7 @@ pub fn handle(
                 channel,
             } => {
                 println!("Got req {request_id} from {peer}");
-                let res = FrostRes {
-                    message_id: request.message_id,
-                    ok: true,
-                    reason: None,
-                };
-
+                let res = build_response(&request);
                 let _ = swarm.behaviour_mut().rr.send_response(channel, res);
             }
             request_response::Message::Response { request_id, .. } => {
@@ -27,5 +22,13 @@ pub fn handle(
             }
         },
         other => println!("{other:?}"),
+    }
+}
+
+pub fn build_response(request: &FrostReq) -> FrostRes {
+    FrostRes {
+        message_id: request.message_id.clone(),
+        ok: true,
+        reason: None,
     }
 }

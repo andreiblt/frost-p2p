@@ -4,13 +4,10 @@ use futures::StreamExt;
 use libp2p::{Multiaddr, SwarmBuilder, identity::Keypair, noise, swarm::SwarmEvent, tcp, yamux};
 use tracing_subscriber::EnvFilter;
 
-use crate::behaviour::{FrostBehaviour, FrostEvent, FrostReq};
-use crate::handlers::{handle_identify, handle_mdns, handle_ping, handle_request_response};
+use frost::behaviour::{FrostBehaviour, FrostEvent, FrostReq};
+use frost::handlers::{handle_identify, handle_mdns, handle_ping, handle_request_response};
 
 const LISTEN_ADDR: &str = "/ip4/0.0.0.0/tcp/0";
-
-mod behaviour;
-mod handlers;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {

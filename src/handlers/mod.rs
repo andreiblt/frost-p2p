@@ -1,7 +1,7 @@
 mod identify;
 mod mdns;
 mod ping;
-mod request_response;
+pub mod request_response;
 
 pub use identify::handle as handle_identify;
 pub use mdns::handle as handle_mdns;
