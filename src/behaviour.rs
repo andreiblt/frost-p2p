@@ -33,6 +33,8 @@ pub struct FrostBehaviour {
     pub ping: ping::Behaviour,
 }
 
+// Maybe use identify as Box
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub enum FrostEvent {
     RR(request_response::Event<FrostReq, FrostRes>),
