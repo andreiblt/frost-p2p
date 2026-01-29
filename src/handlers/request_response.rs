@@ -1,6 +1,6 @@
 use libp2p::{Swarm, request_response};
 
-use crate::behaviour::{FrostBehaviour, FrostReq, FrostRes};
+use crate::behaviour::{FrostBehaviour, FrostReq, FrostRes, MessageType, PROTOCOL_VERSION};
 
 pub fn handle(
     swarm: &mut Swarm<FrostBehaviour>,
@@ -26,9 +26,25 @@ pub fn handle(
 }
 
 pub fn build_response(request: &FrostReq) -> FrostRes {
+    let (ok, reason) = validate_req(request);
     FrostRes {
         message_id: request.message_id.clone(),
-        ok: true,
-        reason: None,
+        ok,
+        reason,
     }
+}
+
+pub fn validate_req(req: &FrostReq) -> (bool, Option<String>) {
+    // if message_id already exists
+    if req.protocol_v != PROTOCOL_VERSION {
+        return (false, Some("wrong protocol".to_string()));
+    }
+    if req.payload.is_empty() {
+        return (false, Some("no payload".to_string()));
+    }
+    if req.msg_kind == MessageType::Invalid {
+        return (false, Some("invalid msg type".to_string()));
+    }
+
+    (true, None)
 }

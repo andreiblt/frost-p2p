@@ -1,12 +1,13 @@
 use frost::behaviour::{FrostReq, MessageType};
 use frost::handlers::request_response::build_response;
+use uuid::Uuid;
 
 #[test]
 fn build_response_preserves_message_id() {
     let req = FrostReq {
         message_id: "msg-123".to_string(),
         protocol_v: "/frost/0.0.1".to_string(),
-        session_id: 42,
+        session_id: Uuid::new_v4(),
         msg_kind: MessageType::Invite,
         payload: vec![1, 2, 3],
     };

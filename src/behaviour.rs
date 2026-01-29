@@ -8,25 +8,27 @@ use libp2p::{
     swarm::NetworkBehaviour,
 };
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
-const PROTOCOL_VERSION: &str = "/frost/0.0.1";
+pub const PROTOCOL_VERSION: &str = "/frost/0.0.1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FrostReq {
     pub message_id: String,
     pub protocol_v: String,
-    pub session_id: u32,
+    pub session_id: Uuid,
     pub msg_kind: MessageType,
     // pub sender_peer_id: PeerId, Not serializable
     pub payload: Vec<u8>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum MessageType {
     Invite,
     Round1,
     Rounr2,
     Close,
+    Invalid,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

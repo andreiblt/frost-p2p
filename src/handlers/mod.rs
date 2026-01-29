@@ -1,8 +1,10 @@
+pub mod connection;
 mod identify;
 mod mdns;
 mod ping;
 pub mod request_response;
 
+pub use connection::handle as handle_connection_established;
 pub use identify::handle as handle_identify;
 pub use mdns::handle as handle_mdns;
 pub use ping::handle as handle_ping;

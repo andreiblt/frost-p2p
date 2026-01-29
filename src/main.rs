@@ -1,12 +1,17 @@
-use std::{error::Error, time::Duration};
+use std::error::Error;
+use std::time::Duration;
 
 use futures::StreamExt;
+use libp2p::core::ConnectedPoint;
 use libp2p::{Multiaddr, SwarmBuilder, identity::Keypair, noise, swarm::SwarmEvent, tcp, yamux};
 use tracing_subscriber::EnvFilter;
 
-use frost::behaviour::{FrostBehaviour, FrostEvent, FrostReq, MessageType};
-use frost::handlers::{handle_identify, handle_mdns, handle_ping, handle_request_response};
-
+use frost::behaviour::{FrostBehaviour, FrostEvent};
+use frost::handlers::{
+    handle_connection_established, handle_identify, handle_mdns, handle_ping,
+    handle_request_response,
+};
+use frost::registry::PeerRegistry;
 const LISTEN_ADDR: &str = "/ip4/0.0.0.0/tcp/0";
 
 #[tokio::main]
@@ -20,6 +25,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     println!("peerId: {peer_id}");
 
     let behaviour = FrostBehaviour::new(&auth_keys)?;
+    let mut registry = PeerRegistry::new();
 
     let mut swarm = SwarmBuilder::with_existing_identity(auth_keys)
         .with_tokio()
@@ -43,22 +49,23 @@ async fn main() -> Result<(), Box<dyn Error>> {
     loop {
         match swarm.select_next_some().await {
             SwarmEvent::Behaviour(FrostEvent::Mdns(event)) => {
-                handle_mdns(&mut swarm, event);
+                handle_mdns(&mut swarm, &mut registry, event);
             }
-            SwarmEvent::Behaviour(FrostEvent::Ping(event)) => handle_ping(event),
-            SwarmEvent::Behaviour(FrostEvent::Identify(event)) => handle_identify(event),
+            SwarmEvent::Behaviour(FrostEvent::Ping(event)) => handle_ping(&mut registry, event),
+            SwarmEvent::Behaviour(FrostEvent::Identify(event)) => {
+                handle_identify(&mut registry, event);
+            }
             SwarmEvent::Behaviour(FrostEvent::RR(event)) => {
                 handle_request_response(&mut swarm, event);
             }
-            SwarmEvent::ConnectionEstablished { peer_id, .. } => {
-                let req = FrostReq {
-                    message_id: format!("Hello from {peer_id}"),
-                    protocol_v: "/frost/0.0.1".to_string(),
-                    session_id: 0,
-                    msg_kind: MessageType::Invite,
-                    payload: b"ping".to_vec(),
+            SwarmEvent::ConnectionEstablished {
+                peer_id, endpoint, ..
+            } => {
+                let addr = match endpoint {
+                    ConnectedPoint::Dialer { address, .. } => address,
+                    ConnectedPoint::Listener { send_back_addr, .. } => send_back_addr,
                 };
-                swarm.behaviour_mut().rr.send_request(&peer_id, req);
+                handle_connection_established(&mut registry, peer_id, addr);
             }
             SwarmEvent::NewListenAddr { address, .. } => {
                 println!("Listening on {address:?}")

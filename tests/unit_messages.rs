@@ -1,11 +1,12 @@
 use frost::behaviour::{FrostReq, FrostRes, MessageType};
+use uuid::Uuid;
 
 #[test]
 fn serde_roundtrip_request() {
     let req = FrostReq {
         message_id: "req-1".to_string(),
         protocol_v: "/frost/0.0.1".to_string(),
-        session_id: 1,
+        session_id: Uuid::new_v4(),
         msg_kind: MessageType::Invite,
         payload: vec![1, 2, 3, 4],
     };
