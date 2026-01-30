@@ -1,7 +1,7 @@
 use std::{error::Error, time::Duration};
 
 use libp2p::{
-    StreamProtocol, identify,
+    StreamProtocol, gossipsub, identify,
     identity::Keypair,
     mdns, ping,
     request_response::{self, json},
@@ -42,6 +42,7 @@ pub struct FrostRes {
 #[behaviour(out_event = "FrostEvent")]
 pub struct FrostBehaviour {
     pub rr: request_response::json::Behaviour<FrostReq, FrostRes>,
+    pub gossipsub: gossipsub::Behaviour,
     pub mdns: mdns::tokio::Behaviour,
     pub identify: identify::Behaviour,
     pub ping: ping::Behaviour,
@@ -52,6 +53,7 @@ pub struct FrostBehaviour {
 #[derive(Debug)]
 pub enum FrostEvent {
     RR(request_response::Event<FrostReq, FrostRes>),
+    Gossipsub(gossipsub::Event),
     Mdns(mdns::Event),
     Identify(identify::Event),
     Ping(ping::Event),
@@ -60,6 +62,12 @@ pub enum FrostEvent {
 impl From<request_response::Event<FrostReq, FrostRes>> for FrostEvent {
     fn from(e: request_response::Event<FrostReq, FrostRes>) -> Self {
         FrostEvent::RR(e)
+    }
+}
+
+impl From<gossipsub::Event> for FrostEvent {
+    fn from(e: gossipsub::Event) -> Self {
+        FrostEvent::Gossipsub(e)
     }
 }
 
@@ -93,6 +101,11 @@ impl FrostBehaviour {
             request_response::Config::default().with_request_timeout(Duration::from_secs(10)),
         );
 
+        let gossipsub = gossipsub::Behaviour::new(
+            gossipsub::MessageAuthenticity::Signed(keypair.clone()),
+            gossipsub::Config::default(),
+        )?;
+
         let mdns = mdns::tokio::Behaviour::new(
             mdns::Config {
                 query_interval: Duration::from_secs(5),
@@ -109,6 +122,7 @@ impl FrostBehaviour {
 
         Ok(Self {
             rr,
+            gossipsub,
             mdns,
             identify,
             ping: ping::Behaviour::default(),
