@@ -7,6 +7,7 @@ use uuid::Uuid;
 use crate::registry::PeerRegistry;
 
 // TODO: everything here is unbounded, big no no
+#[derive(Default)]
 pub struct AppState {
     pub registry: PeerRegistry,
     pub sessions: HashMap<Uuid, SessionState>,
