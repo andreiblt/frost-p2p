@@ -1,9 +1,4 @@
-use std::{
-    error::Error,
-    hash::{DefaultHasher, Hash, Hasher},
-    ptr::hash,
-    time::Duration,
-};
+use std::{error::Error, time::Duration};
 
 use libp2p::{
     StreamProtocol, gossipsub, identify,

@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use libp2p::core::ConnectedPoint;
+use libp2p::gossipsub;
 use libp2p::{Multiaddr, SwarmBuilder, identity::Keypair, noise, swarm::SwarmEvent, tcp, yamux};
 use tracing_subscriber::EnvFilter;
 
@@ -13,6 +14,7 @@ use frost::handlers::{
 };
 use frost::registry::PeerRegistry;
 const LISTEN_ADDR: &str = "/ip4/0.0.0.0/tcp/0";
+const FROST_TOPIC: &str = "frost/key-exchange";
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -38,6 +40,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .with_swarm_config(|cfg| cfg.with_idle_connection_timeout(Duration::from_secs(u64::MAX)))
         .build();
 
+    let topic = gossipsub::IdentTopic::new(FROST_TOPIC);
+    swarm.behaviour_mut().gossipsub.subscribe(&topic)?;
     swarm.listen_on(LISTEN_ADDR.parse()?)?;
 
     if let Some(addr) = std::env::args().nth(1) {
