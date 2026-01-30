@@ -69,8 +69,6 @@ impl PeerRegistry {
         }
     }
 
-    pub fn choose_coordinator(&mut self) {}
-
     pub fn get(&self, peer_id: &PeerId) -> Option<&PeerInfo> {
         self.peers.get(peer_id)
     }
