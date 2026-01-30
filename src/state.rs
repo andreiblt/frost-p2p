@@ -26,9 +26,9 @@ pub struct SessionState {
     pub threshold: (u16, u16),
     pub participants: HashMap<PeerId, Identifier>,
     pub round1_secret: Option<dkg::round1::SecretPackage>,
-    pub round1_pkgs: BTreeMap<Identifier, dkg::round1::Package>,
+    pub round1_pub_pkgs: BTreeMap<Identifier, dkg::round1::Package>,
     pub round2_secret: Option<dkg::round2::SecretPackage>,
-    pub round2_pkgs: BTreeMap<Identifier, dkg::round2::Package>,
+    pub round2_pub_pkgs: BTreeMap<Identifier, dkg::round2::Package>,
 }
 
 impl SessionState {
@@ -37,9 +37,9 @@ impl SessionState {
             threshold,
             participants: HashMap::new(),
             round1_secret: None,
-            round1_pkgs: BTreeMap::new(),
+            round1_pub_pkgs: BTreeMap::new(),
             round2_secret: None,
-            round2_pkgs: BTreeMap::new(),
+            round2_pub_pkgs: BTreeMap::new(),
         }
     }
 }

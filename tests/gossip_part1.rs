@@ -102,7 +102,7 @@ async fn part1_happy_path() {
     let session = state.sessions.get(&session_id).expect("session");
     assert_eq!(session.threshold, (3, 5));
     assert!(session.round1_secret.is_some());
-    assert_eq!(session.round1_pkgs.len(), 5);
+    assert_eq!(session.round1_pub_pkgs.len(), 5);
     assert_eq!(session.participants.len(), 5);
 }
 
@@ -133,7 +133,7 @@ async fn part1_no_other_peers() {
 
     let session = state.sessions.get(&session_id).expect("session");
     assert!(session.round1_secret.is_some());
-    assert_eq!(session.round1_pkgs.len(), 1);
+    assert_eq!(session.round1_pub_pkgs.len(), 1);
     assert_eq!(session.participants.len(), 1);
 }
 
@@ -177,7 +177,7 @@ async fn part1_not_enough_peers() {
     handle_gossip(&mut swarm, &mut state, gossip_event(peer, &topic, &msg, 2));
 
     let session = state.sessions.get(&session_id).expect("session");
-    assert!(session.round1_pkgs.len() < 3);
+    assert!(session.round1_pub_pkgs.len() < 3);
 }
 
 #[tokio::test]
@@ -215,5 +215,5 @@ async fn part1_corrupted_payload() {
     handle_gossip(&mut swarm, &mut state, gossip_event(peer, &topic, &msg, 2));
 
     let session = state.sessions.get(&session_id).expect("session");
-    assert_eq!(session.round1_pkgs.len(), 1);
+    assert_eq!(session.round1_pub_pkgs.len(), 1);
 }

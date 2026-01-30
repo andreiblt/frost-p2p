@@ -52,7 +52,7 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                         if session.round1_secret.is_none()
                             && let Some(current_peer_identifier) =
                                 get_peer_identifier(&peer_id, msg.session_id)
-                            && let Ok((secret_pkg, pkg)) = frost_secp256k1::keys::dkg::part1(
+                            && let Ok((secret_pkg, pub_pkg)) = frost_secp256k1::keys::dkg::part1(
                                 current_peer_identifier,
                                 max,
                                 min,
@@ -65,8 +65,10 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                                 .or_insert(current_peer_identifier);
                             session.round1_secret = Some(secret_pkg);
 
-                            let payload = pkg.serialize().expect("serialize round 1 pkg");
-                            session.round1_pkgs.insert(current_peer_identifier, pkg);
+                            let payload = pub_pkg.serialize().expect("serialize round 1 pkg");
+                            session
+                                .round1_pub_pkgs
+                                .insert(current_peer_identifier, pub_pkg);
                             let out = GossipMessage {
                                 session_id: msg.session_id,
                                 round_kind: RoundKind::Part1,
@@ -74,11 +76,11 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                                 payload,
                             };
                             let bytes = serde_json::to_vec(&out).expect("encode gossip msg");
-
                             let publish_res = swarm
                                 .behaviour_mut()
                                 .gossipsub
                                 .publish(message.topic, bytes);
+
                             info!(
                                 "gossip part1 broadcast: session_id={}, ok={}",
                                 msg.session_id,
@@ -107,13 +109,13 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                                 .entry(sender_peer)
                                 .or_insert(sender_identifier);
                             session
-                                .round1_pkgs
+                                .round1_pub_pkgs
                                 .entry(sender_identifier)
                                 .or_insert(incoming_package);
                             info!(
                                 "gossip part1 stored: session_id={}, total_pkgs={}",
                                 msg.session_id,
-                                session.round1_pkgs.len()
+                                session.round1_pub_pkgs.len()
                             );
                         } else {
                             warn!("gossip part1 ignored: bad sender id or payload");
