@@ -50,14 +50,16 @@ pub struct FrostBehaviour {
     pub ping: ping::Behaviour,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct GossipMessage {
     pub session_id: Uuid,
     pub round_kind: RoundKind,
-    pub threshold: Option<u16>,
-    pub deadline: Option<Instant>,
+    pub threshold: (u16, u16),
+    // pub deadline: Option<Instant>,
     pub payload: Vec<u8>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum RoundKind {
     Init,
     Part1,
