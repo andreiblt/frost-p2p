@@ -1,13 +1,18 @@
 use std::error::Error;
+use std::pin::Pin;
 use std::time::Duration;
 
 use futures::StreamExt;
 use libp2p::core::ConnectedPoint;
 use libp2p::gossipsub;
-use libp2p::{Multiaddr, SwarmBuilder, identity::Keypair, noise, swarm::SwarmEvent, tcp, yamux};
+use libp2p::{
+    Multiaddr, Swarm, SwarmBuilder, identity::Keypair, noise, swarm::SwarmEvent, tcp, yamux,
+};
+use tokio::time::Sleep;
 use tracing_subscriber::EnvFilter;
+use uuid::Uuid;
 
-use frost::behaviour::{FrostBehaviour, FrostEvent};
+use frost::behaviour::{FrostBehaviour, FrostEvent, GossipMessage, RoundKind};
 use frost::handlers::{
     handle_connection_established, handle_gossip, handle_identify, handle_mdns, handle_ping,
     handle_request_response,
@@ -15,6 +20,41 @@ use frost::handlers::{
 use frost::state::AppState;
 const LISTEN_ADDR: &str = "/ip4/0.0.0.0/tcp/0";
 const FROST_TOPIC: &str = "frost/key-exchange";
+
+fn handle_swarm_event(
+    swarm: &mut Swarm<FrostBehaviour>,
+    app_state: &mut AppState,
+    event: SwarmEvent<FrostEvent>,
+) {
+    match event {
+        SwarmEvent::Behaviour(FrostEvent::Mdns(event)) => {
+            handle_mdns(swarm, app_state, event);
+        }
+        SwarmEvent::Behaviour(FrostEvent::Ping(event)) => handle_ping(app_state, event),
+        SwarmEvent::Behaviour(FrostEvent::Identify(event)) => {
+            handle_identify(app_state, event);
+        }
+        SwarmEvent::Behaviour(FrostEvent::RR(event)) => {
+            handle_request_response(swarm, event);
+        }
+        SwarmEvent::Behaviour(FrostEvent::Gossipsub(event)) => {
+            handle_gossip(swarm, app_state, event);
+        }
+        SwarmEvent::ConnectionEstablished {
+            peer_id, endpoint, ..
+        } => {
+            let addr = match endpoint {
+                ConnectedPoint::Dialer { address, .. } => address,
+                ConnectedPoint::Listener { send_back_addr, .. } => send_back_addr,
+            };
+            handle_connection_established(app_state, peer_id, addr);
+        }
+        SwarmEvent::NewListenAddr { address, .. } => {
+            println!("Listening on {address:?}")
+        }
+        _ => {}
+    }
+}
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -44,6 +84,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     swarm.behaviour_mut().gossipsub.subscribe(&topic)?;
     swarm.listen_on(LISTEN_ADDR.parse()?)?;
 
+    let trigger_init = std::env::var("TRIGGER_INIT").ok().as_deref() == Some("1");
+    let mut trigger_sleep: Option<Pin<Box<Sleep>>> =
+        trigger_init.then(|| Box::pin(tokio::time::sleep(Duration::from_secs(30))));
+
     if let Some(addr) = std::env::args().nth(1) {
         let remote: Multiaddr = addr.parse()?;
         swarm.dial(remote)?;
@@ -51,33 +95,31 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
 
     loop {
-        match swarm.select_next_some().await {
-            SwarmEvent::Behaviour(FrostEvent::Mdns(event)) => {
-                handle_mdns(&mut swarm, &mut app_state, event);
+        if let Some(sleep) = trigger_sleep.as_mut() {
+            tokio::select! {
+                _ = sleep.as_mut() => {
+                    let session_id = Uuid::new_v4();
+                    let msg = GossipMessage {
+                        session_id,
+                        round_kind: RoundKind::Init,
+                        threshold: (2, 2),
+                        payload: Vec::new(),
+                    };
+                    let bytes = serde_json::to_vec(&msg).expect("encode init gossip msg");
+                    if let Err(err) = swarm.behaviour_mut().gossipsub.publish(topic.clone(), bytes) {
+                        eprintln!("Init publish failed: {err:?}");
+                    } else {
+                        println!("Triggered init session {session_id}");
+                    }
+                    trigger_sleep = None;
+                }
+                event = swarm.select_next_some() => {
+                    handle_swarm_event(&mut swarm, &mut app_state, event);
+                }
             }
-            SwarmEvent::Behaviour(FrostEvent::Ping(event)) => handle_ping(&mut app_state, event),
-            SwarmEvent::Behaviour(FrostEvent::Identify(event)) => {
-                handle_identify(&mut app_state, event);
-            }
-            SwarmEvent::Behaviour(FrostEvent::RR(event)) => {
-                handle_request_response(&mut swarm, event);
-            }
-            SwarmEvent::Behaviour(FrostEvent::Gossipsub(event)) => {
-                handle_gossip(&mut swarm, &mut app_state, event);
-            }
-            SwarmEvent::ConnectionEstablished {
-                peer_id, endpoint, ..
-            } => {
-                let addr = match endpoint {
-                    ConnectedPoint::Dialer { address, .. } => address,
-                    ConnectedPoint::Listener { send_back_addr, .. } => send_back_addr,
-                };
-                handle_connection_established(&mut app_state, peer_id, addr);
-            }
-            SwarmEvent::NewListenAddr { address, .. } => {
-                println!("Listening on {address:?}")
-            }
-            _ => {}
+        } else {
+            let event = swarm.select_next_some().await;
+            handle_swarm_event(&mut swarm, &mut app_state, event);
         }
     }
 }
