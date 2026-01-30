@@ -5,13 +5,14 @@ use libp2p::{
 };
 
 use crate::behaviour::{FrostBehaviour, GossipMessage, RoundKind};
+use crate::state::{AppState, SessionState};
 
 // message
 // part1 => save secret1, send pub1
 // part 2 => use [pub1] + secret1
 //
 
-pub fn handle(swarm: &mut Swarm<FrostBehaviour>, event: gossipsub::Event) {
+pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: gossipsub::Event) {
     match event {
         Event::Message {
             propagation_source,
@@ -37,9 +38,16 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, event: gossipsub::Event) {
                             min,
                             rand_core::OsRng,
                         ) {
-                            // save state
-                            // send pkg
+                            let session = state
+                                .sessions
+                                .entry(msg.session_id)
+                                .or_insert_with(|| SessionState::new((min, max)));
+                            session.participants.entry(*peer_id).or_insert(identifier);
+                            if session.round1_secret.is_none() {
+                                session.round1_secret = Some(secret_pkg);
+                            }
                             let payload = pkg.serialize().expect("serialize round 1 pkg");
+                            session.round1_pkgs.insert(identifier, pkg);
                             let out = GossipMessage {
                                 session_id: msg.session_id,
                                 round_kind: RoundKind::Part1,

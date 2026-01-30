@@ -12,7 +12,7 @@ use frost::handlers::{
     handle_connection_established, handle_gossip, handle_identify, handle_mdns, handle_ping,
     handle_request_response,
 };
-use frost::registry::PeerRegistry;
+use frost::state::AppState;
 const LISTEN_ADDR: &str = "/ip4/0.0.0.0/tcp/0";
 const FROST_TOPIC: &str = "frost/key-exchange";
 
@@ -27,7 +27,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     println!("peerId: {peer_id}");
 
     let behaviour = FrostBehaviour::new(&auth_keys)?;
-    let mut registry = PeerRegistry::new();
+    let mut app_state = AppState::new();
 
     let mut swarm = SwarmBuilder::with_existing_identity(auth_keys)
         .with_tokio()
@@ -53,17 +53,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
     loop {
         match swarm.select_next_some().await {
             SwarmEvent::Behaviour(FrostEvent::Mdns(event)) => {
-                handle_mdns(&mut swarm, &mut registry, event);
+                handle_mdns(&mut swarm, &mut app_state, event);
             }
-            SwarmEvent::Behaviour(FrostEvent::Ping(event)) => handle_ping(&mut registry, event),
+            SwarmEvent::Behaviour(FrostEvent::Ping(event)) => handle_ping(&mut app_state, event),
             SwarmEvent::Behaviour(FrostEvent::Identify(event)) => {
-                handle_identify(&mut registry, event);
+                handle_identify(&mut app_state, event);
             }
             SwarmEvent::Behaviour(FrostEvent::RR(event)) => {
                 handle_request_response(&mut swarm, event);
             }
             SwarmEvent::Behaviour(FrostEvent::Gossipsub(event)) => {
-                handle_gossip(&mut swarm, event);
+                handle_gossip(&mut swarm, &mut app_state, event);
             }
             SwarmEvent::ConnectionEstablished {
                 peer_id, endpoint, ..
@@ -72,7 +72,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     ConnectedPoint::Dialer { address, .. } => address,
                     ConnectedPoint::Listener { send_back_addr, .. } => send_back_addr,
                 };
-                handle_connection_established(&mut registry, peer_id, addr);
+                handle_connection_established(&mut app_state, peer_id, addr);
             }
             SwarmEvent::NewListenAddr { address, .. } => {
                 println!("Listening on {address:?}")

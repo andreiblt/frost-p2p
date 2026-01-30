@@ -1,9 +1,9 @@
 use libp2p::{Swarm, mdns};
 
 use crate::behaviour::FrostBehaviour;
-use crate::registry::PeerRegistry;
+use crate::state::AppState;
 
-pub fn handle(swarm: &mut Swarm<FrostBehaviour>, _registry: &mut PeerRegistry, event: mdns::Event) {
+pub fn handle(swarm: &mut Swarm<FrostBehaviour>, _state: &mut AppState, event: mdns::Event) {
     match event {
         mdns::Event::Discovered(list) => {
             for (peer_id, _) in list {

@@ -1,10 +1,27 @@
+use std::collections::{BTreeMap, HashMap};
+
 use frost_secp256k1::{Identifier, keys::dkg};
 use libp2p::PeerId;
-use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
+use crate::registry::PeerRegistry;
+
 // TODO: everything here is unbounded, big no no
-struct SessionState {
+pub struct AppState {
+    pub registry: PeerRegistry,
+    pub sessions: HashMap<Uuid, SessionState>,
+}
+
+impl AppState {
+    pub fn new() -> Self {
+        Self {
+            registry: PeerRegistry::new(),
+            sessions: HashMap::new(),
+        }
+    }
+}
+
+pub struct SessionState {
     pub threshold: (u16, u16),
     pub participants: HashMap<PeerId, Identifier>,
     pub round1_secret: Option<dkg::round1::SecretPackage>,
@@ -13,6 +30,15 @@ struct SessionState {
     pub round2_pkgs: BTreeMap<Identifier, dkg::round2::Package>,
 }
 
-struct SessionStore {
-    pub sessions: HashMap<Uuid, SessionState>,
+impl SessionState {
+    pub fn new(threshold: (u16, u16)) -> Self {
+        Self {
+            threshold,
+            participants: HashMap::new(),
+            round1_secret: None,
+            round1_pkgs: BTreeMap::new(),
+            round2_secret: None,
+            round2_pkgs: BTreeMap::new(),
+        }
+    }
 }
