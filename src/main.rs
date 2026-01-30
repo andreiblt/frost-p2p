@@ -8,7 +8,7 @@ use tracing_subscriber::EnvFilter;
 
 use frost::behaviour::{FrostBehaviour, FrostEvent};
 use frost::handlers::{
-    handle_connection_established, handle_identify, handle_mdns, handle_ping,
+    handle_connection_established, handle_gossip, handle_identify, handle_mdns, handle_ping,
     handle_request_response,
 };
 use frost::registry::PeerRegistry;
@@ -57,6 +57,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
             }
             SwarmEvent::Behaviour(FrostEvent::RR(event)) => {
                 handle_request_response(&mut swarm, event);
+            }
+            SwarmEvent::Behaviour(FrostEvent::Gossipsub(event)) => {
+                handle_gossip(&mut swarm, event);
             }
             SwarmEvent::ConnectionEstablished {
                 peer_id, endpoint, ..

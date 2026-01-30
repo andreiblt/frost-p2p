@@ -1,4 +1,9 @@
-use std::{error::Error, time::Duration};
+use std::{
+    error::Error,
+    hash::{DefaultHasher, Hash, Hasher},
+    ptr::hash,
+    time::Duration,
+};
 
 use libp2p::{
     StreamProtocol, gossipsub, identify,
@@ -8,6 +13,8 @@ use libp2p::{
     swarm::NetworkBehaviour,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tokio::time::Instant;
 use uuid::Uuid;
 
 pub const PROTOCOL_VERSION: &str = "/frost/0.0.1";
@@ -46,6 +53,22 @@ pub struct FrostBehaviour {
     pub mdns: mdns::tokio::Behaviour,
     pub identify: identify::Behaviour,
     pub ping: ping::Behaviour,
+}
+
+pub struct GossipMessage {
+    pub session_id: Uuid,
+    pub round_kind: RoundKind,
+    pub threshold: Option<u16>,
+    pub deadline: Option<Instant>,
+    pub payload: Vec<u8>,
+}
+
+pub enum RoundKind {
+    Init,
+    Part1,
+    Part2,
+    Part3,
+    Close,
 }
 
 // Maybe use identify as Box
@@ -101,9 +124,23 @@ impl FrostBehaviour {
             request_response::Config::default().with_request_timeout(Duration::from_secs(10)),
         );
 
+        let message_id_fn = |message: &gossipsub::Message| {
+            let mut hasher = Sha256::new();
+            hasher.update(&message.data);
+            hasher.update(message.topic.to_string());
+            let digest = hasher.finalize();
+            gossipsub::MessageId::from(digest.to_vec())
+        };
+
+        let gossipsub_config = gossipsub::ConfigBuilder::default()
+            .validate_messages()
+            .message_id_fn(message_id_fn)
+            .build()
+            .expect("valid gossipsub config");
+
         let gossipsub = gossipsub::Behaviour::new(
             gossipsub::MessageAuthenticity::Signed(keypair.clone()),
-            gossipsub::Config::default(),
+            gossipsub_config,
         )?;
 
         let mdns = mdns::tokio::Behaviour::new(
