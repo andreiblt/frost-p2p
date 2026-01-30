@@ -9,7 +9,6 @@ use libp2p::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tokio::time::Instant;
 use uuid::Uuid;
 
 pub const PROTOCOL_VERSION: &str = "/frost/0.0.1";
