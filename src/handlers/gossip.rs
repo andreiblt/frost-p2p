@@ -161,10 +161,15 @@ fn handle_part1(
             }
         };
 
-    let session = state
-        .sessions
-        .entry(msg.session_id)
-        .or_insert_with(|| SessionState::new(msg.threshold));
+    let mut session = match state.sessions.get(&msg.session_id) {
+        Some(v) => v,
+        None => {
+            warn!("ERR, no available session");
+            return;
+        }
+    }
+    .clone();
+
     session
         .participants
         .entry(sender_peer)
@@ -182,7 +187,7 @@ fn handle_part1(
     let (_, max) = msg.threshold;
     if session.round1_pub_pkgs.len() == max as usize {
         info!("gossip part2 trigger: session_id={}", msg.session_id);
-        send_round2_packages(swarm, msg.session_id, session);
+        send_round2_packages(swarm, msg.session_id, &session);
     }
 
     if session.round2_pub_pkgs.len() == max as usize {
@@ -252,10 +257,9 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                     RoundKind::Part1 => {
                         let sender_peer = message.source.unwrap_or(propagation_source);
                         handle_part1(swarm, state, &msg, sender_peer);
-                    }
-                    RoundKind::Part2 => {
                         handle_part2_trigger(swarm, state, &msg);
                     }
+                    RoundKind::Part2 => {}
                     RoundKind::Part3 => {}
                     _ => {}
                 }

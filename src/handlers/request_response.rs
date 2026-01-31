@@ -3,7 +3,7 @@ use tracing::{info, warn};
 
 use crate::{
     behaviour::{FrostBehaviour, FrostReq, FrostRes, MessageType, PROTOCOL_VERSION},
-    state::{AppState, SessionState},
+    state::AppState,
 };
 
 pub fn handle(
@@ -16,6 +16,7 @@ pub fn handle(
             request_response::Message::Request {
                 request, channel, ..
             } => {
+                info!("got req");
                 let mut ok = true;
                 let mut reason = None;
 
@@ -38,12 +39,45 @@ pub fn handle(
                             .ok();
 
                             if let Some(sender_id) = sender_id {
-                                let state = app_state
-                                    .sessions
-                                    .entry(request.session_id)
-                                    .or_insert_with(|| SessionState::new((0, 0))); // threshold should come with the payload
+                                let curr_session = match app_state.sessions.get(&request.session_id)
+                                {
+                                    Some(v) => v,
+                                    None => {
+                                        warn!("ERR, no available session");
+                                        return;
+                                    }
+                                };
 
-                                state.round2_pub_pkgs.insert(sender_id, pkg);
+                                let mut_curr_session = &mut curr_session.clone();
+
+                                mut_curr_session.round2_pub_pkgs.insert(sender_id, pkg);
+                                let (_, max) = curr_session.threshold;
+
+                                if curr_session.round2_pub_pkgs.len() == max as usize {
+                                    info!(
+                                        "gossip part3 trigger: session_id={}",
+                                        request.session_id
+                                    );
+                                    let round1_pkgs = &curr_session.round1_pub_pkgs;
+                                    let round2_pkgs = &curr_session.round2_pub_pkgs;
+                                    if let Some(round2_secret_pkg) = &curr_session.round2_secret {
+                                        let (secret_pkg, pub_pkg) =
+                                            match frost_secp256k1::keys::dkg::part3(
+                                                round2_secret_pkg,
+                                                round1_pkgs,
+                                                round2_pkgs,
+                                            ) {
+                                                Ok(v) => {
+                                                    info!("part3 finished");
+                                                    v
+                                                }
+                                                Err(err) => {
+                                                    warn!(%err, "part1 aborted, dkg part1 failed");
+                                                    return;
+                                                }
+                                            };
+                                    }
+                                }
                             }
                         }
                         Err(err) => {

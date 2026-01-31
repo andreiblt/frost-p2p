@@ -22,6 +22,7 @@ impl AppState {
     }
 }
 
+#[derive(Clone)]
 pub struct SessionState {
     pub threshold: (u16, u16),
     pub participants: HashMap<PeerId, Identifier>,
