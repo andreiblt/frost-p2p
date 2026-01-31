@@ -141,12 +141,58 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                             .round1_pub_pkgs
                             .entry(sender_identifier)
                             .or_insert(incoming_package);
-                        // check the number of pkgs is correct
                         info!(
                             "gossip part1 stored: session_id={}, total_pkgs={}",
                             msg.session_id,
                             session.round1_pub_pkgs.len()
                         );
+
+                        // part2
+                        let (_, max) = msg.threshold;
+                        if session.round1_pub_pkgs.len() == max as usize {
+                            info!("gossip part2 trigger: session_id={}", msg.session_id);
+                            if let Some(cur_session) = state.sessions.get(&msg.session_id) {
+                                let part2_pkgs = &cur_session.round2_pub_pkgs;
+                                info!(
+                                    "gossip part2 send: recipients={}, participants={}",
+                                    part2_pkgs.len(),
+                                    cur_session.participants.len()
+                                );
+
+                                for (recipient_id, pkg) in part2_pkgs {
+                                    if let Some(peer_id) =
+                                        cur_session.participants.iter().find_map(|(peer_id, id)| {
+                                            (id == recipient_id).then_some(*peer_id)
+                                        })
+                                    {
+                                        if let Ok(payload) = pkg.serialize() {
+                                            let req = FrostReq {
+                                                message_id: format!("r2-{}", msg.session_id),
+                                                protocol_v: PROTOCOL_VERSION.to_string(),
+                                                session_id: msg.session_id,
+                                                msg_kind: MessageType::Round2,
+                                                payload,
+                                            };
+
+                                            let req_id = swarm
+                                                .behaviour_mut()
+                                                .rr
+                                                .send_request(&peer_id, req);
+                                            info!(
+                                                "gossip part2 sent: session_id={}, to={}, req_id={:?}",
+                                                msg.session_id, peer_id, req_id
+                                            );
+                                        } else {
+                                            warn!(
+                                                "gossip part2 skipped: failed to serialize package"
+                                            );
+                                        }
+                                    }
+                                }
+                            } else {
+                                warn!("gossip part2 ignored: no available session");
+                            }
+                        }
                     }
                     RoundKind::Part2 => {
                         info!("gossip part2 trigger: session_id={}", msg.session_id);
