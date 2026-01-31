@@ -27,7 +27,7 @@ pub struct FrostReq {
 pub enum MessageType {
     Invite,
     Round1,
-    Rounr2,
+    Round2,
     Close,
     Invalid,
 }

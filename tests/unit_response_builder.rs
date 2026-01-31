@@ -1,5 +1,4 @@
 use frost::behaviour::{FrostReq, MessageType};
-use frost::handlers::request_response::build_response;
 use uuid::Uuid;
 
 #[test]

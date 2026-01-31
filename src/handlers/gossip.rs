@@ -6,7 +6,9 @@ use libp2p::{
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use crate::behaviour::{FrostBehaviour, GossipMessage, RoundKind};
+use crate::behaviour::{
+    FrostBehaviour, FrostReq, GossipMessage, MessageType, PROTOCOL_VERSION, RoundKind,
+};
 use crate::state::{AppState, SessionState};
 
 fn get_peer_identifier(peer_id: &PeerId, session_id: Uuid) -> Option<frost_secp256k1::Identifier> {
@@ -39,9 +41,9 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                     "gossip decoded: session_id={}, round={:?}, threshold={:?}",
                     msg.session_id, msg.round_kind, msg.threshold
                 );
+                let peer_id = *swarm.local_peer_id();
                 match msg.round_kind {
                     RoundKind::Init => {
-                        let peer_id = *swarm.local_peer_id();
                         let (min, max) = msg.threshold;
                         info!("gossip init: local_peer={peer_id}");
                         let session = state
@@ -112,6 +114,7 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                                 .round1_pub_pkgs
                                 .entry(sender_identifier)
                                 .or_insert(incoming_package);
+                            // check the number of pkgs is correct
                             info!(
                                 "gossip part1 stored: session_id={}, total_pkgs={}",
                                 msg.session_id,
@@ -121,7 +124,29 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                             warn!("gossip part1 ignored: bad sender id or payload");
                         }
                     }
-                    RoundKind::Part2 => {}
+                    RoundKind::Part2 => {
+                        if let Some(cur_session) = state.sessions.get(&msg.session_id) {
+                            let part2_pkgs = &cur_session.round2_pub_pkgs;
+
+                            for (recipient_id, pkg) in part2_pkgs {
+                                if let Some(peer_id) =
+                                    cur_session.participants.iter().find_map(|(peer_id, id)| {
+                                        (id == recipient_id).then_some(*peer_id)
+                                    })
+                                {
+                                    let req = FrostReq {
+                                        message_id: format!("r2-{}", msg.session_id),
+                                        protocol_v: PROTOCOL_VERSION.to_string(),
+                                        session_id: msg.session_id,
+                                        msg_kind: MessageType::Round2,
+                                        payload: pkg.serialize().ok().unwrap(),
+                                    };
+
+                                    let _ = swarm.behaviour_mut().rr.send_request(&peer_id, req);
+                                }
+                            }
+                        }
+                    }
                     RoundKind::Part3 => {}
                     _ => {}
                 }

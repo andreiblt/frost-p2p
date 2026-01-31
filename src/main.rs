@@ -35,7 +35,7 @@ fn handle_swarm_event(
             handle_identify(app_state, event);
         }
         SwarmEvent::Behaviour(FrostEvent::RR(event)) => {
-            handle_request_response(swarm, event);
+            handle_request_response(swarm, app_state, event);
         }
         SwarmEvent::Behaviour(FrostEvent::Gossipsub(event)) => {
             handle_gossip(swarm, app_state, event);

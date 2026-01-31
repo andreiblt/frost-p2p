@@ -1,20 +1,63 @@
 use libp2p::{Swarm, request_response};
+use tracing::warn;
 
-use crate::behaviour::{FrostBehaviour, FrostReq, FrostRes, MessageType, PROTOCOL_VERSION};
+use crate::{
+    behaviour::{FrostBehaviour, FrostReq, FrostRes, MessageType, PROTOCOL_VERSION},
+    state::{AppState, SessionState},
+};
 
 pub fn handle(
     swarm: &mut Swarm<FrostBehaviour>,
+    app_state: &mut AppState,
     event: request_response::Event<FrostReq, FrostRes>,
 ) {
     match event {
         request_response::Event::Message { peer, message } => match message {
             request_response::Message::Request {
-                request_id,
-                request,
-                channel,
+                request, channel, ..
             } => {
-                println!("Got req {request_id} from {peer}");
-                let res = build_response(&request);
+                let mut ok = true;
+                let mut reason = None;
+
+                if request.msg_kind == MessageType::Round2 {
+                    let pkg =
+                        frost_secp256k1::keys::dkg::round2::Package::deserialize(&request.payload);
+
+                    match pkg {
+                        Ok(pkg) => {
+                            let sender_id = frost_secp256k1::Identifier::derive(
+                                [
+                                    b"frost-id",
+                                    request.session_id.to_string().as_bytes(),
+                                    peer.to_bytes().as_ref(),
+                                ]
+                                .concat()
+                                .as_slice(),
+                            )
+                            .ok();
+
+                            if let Some(sender_id) = sender_id {
+                                let state = app_state
+                                    .sessions
+                                    .entry(request.session_id)
+                                    .or_insert_with(|| SessionState::new((0, 0))); // threshold should come with the payload
+
+                                state.round2_pub_pkgs.insert(sender_id, pkg);
+                            }
+                        }
+                        Err(err) => {
+                            ok = false;
+                            reason = Some(err.to_string());
+                        }
+                    }
+                } else {
+                    warn!("Err message type");
+                }
+                let res = FrostRes {
+                    message_id: request.message_id.clone(),
+                    ok,
+                    reason,
+                };
                 let _ = swarm.behaviour_mut().rr.send_response(channel, res);
             }
             request_response::Message::Response { request_id, .. } => {
