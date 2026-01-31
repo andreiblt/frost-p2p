@@ -1,5 +1,5 @@
 use libp2p::{Swarm, request_response};
-use tracing::warn;
+use tracing::{info, warn};
 
 use crate::{
     behaviour::{FrostBehaviour, FrostReq, FrostRes, MessageType, PROTOCOL_VERSION},
@@ -20,6 +20,7 @@ pub fn handle(
                 let mut reason = None;
 
                 if request.msg_kind == MessageType::Round2 {
+                    info!("got req with type: Round2");
                     let pkg =
                         frost_secp256k1::keys::dkg::round2::Package::deserialize(&request.payload);
 

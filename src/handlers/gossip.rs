@@ -11,7 +11,10 @@ use crate::behaviour::{
 };
 use crate::state::{AppState, SessionState};
 
-fn get_peer_identifier(peer_id: &PeerId, session_id: Uuid) -> Option<frost_secp256k1::Identifier> {
+fn get_peer_identifier(
+    peer_id: &PeerId,
+    session_id: Uuid,
+) -> Result<frost_secp256k1::Identifier, frost_secp256k1::Error> {
     frost_secp256k1::Identifier::derive(
         [
             b"frost-id",
@@ -21,7 +24,6 @@ fn get_peer_identifier(peer_id: &PeerId, session_id: Uuid) -> Option<frost_secp2
         .concat()
         .as_slice(),
     )
-    .ok()
 }
 
 pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: gossipsub::Event) {
@@ -51,78 +53,100 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                             .entry(msg.session_id)
                             .or_insert_with(|| SessionState::new((min, max)));
 
-                        if session.round1_secret.is_none()
-                            && let Some(current_peer_identifier) =
-                                get_peer_identifier(&peer_id, msg.session_id)
-                            && let Ok((secret_pkg, pub_pkg)) = frost_secp256k1::keys::dkg::part1(
-                                current_peer_identifier,
-                                max,
-                                min,
-                                rand_core::OsRng,
-                            )
-                        {
-                            session
-                                .participants
-                                .entry(peer_id)
-                                .or_insert(current_peer_identifier);
-                            session.round1_secret = Some(secret_pkg);
-
-                            let payload = pub_pkg.serialize().expect("serialize round 1 pkg");
-                            session
-                                .round1_pub_pkgs
-                                .insert(current_peer_identifier, pub_pkg);
-                            let out = GossipMessage {
-                                session_id: msg.session_id,
-                                round_kind: RoundKind::Part1,
-                                threshold: (min, max),
-                                payload,
-                            };
-                            let bytes = serde_json::to_vec(&out).expect("encode gossip msg");
-                            let publish_res = swarm
-                                .behaviour_mut()
-                                .gossipsub
-                                .publish(message.topic, bytes);
-
-                            info!(
-                                "gossip part1 broadcast: session_id={}, ok={}",
-                                msg.session_id,
-                                publish_res.is_ok()
-                            );
-                        } else if session.round1_secret.is_some() {
-                            info!("gossip init ignored: round1_secret already set");
+                        if session.round1_secret.is_some() {
+                            info!("gossip ignore, round 1 secret already exists");
+                            return;
                         }
+
+                        let current_peer_identifier =
+                            match get_peer_identifier(&peer_id, msg.session_id) {
+                                Ok(v) => v,
+                                Err(err) => {
+                                    warn!(%err, "part 1 aborted, peer identifier derive failed");
+                                    return;
+                                }
+                            };
+
+                        let (secret_pkg, pub_pkg) = match frost_secp256k1::keys::dkg::part1(
+                            current_peer_identifier,
+                            max,
+                            min,
+                            rand_core::OsRng,
+                        ) {
+                            Ok(v) => v,
+                            Err(err) => {
+                                warn!(%err, "part1 aborted, dkg part1 failed");
+                                return;
+                            }
+                        };
+                        session
+                            .participants
+                            .entry(peer_id)
+                            .or_insert(current_peer_identifier);
+                        session.round1_secret = Some(secret_pkg);
+
+                        let payload = pub_pkg.serialize().expect("serialize round 1 pkg");
+                        session
+                            .round1_pub_pkgs
+                            .insert(current_peer_identifier, pub_pkg);
+                        let out = GossipMessage {
+                            session_id: msg.session_id,
+                            round_kind: RoundKind::Part1,
+                            threshold: (min, max),
+                            payload,
+                        };
+                        let bytes = serde_json::to_vec(&out).expect("encode gossip msg");
+                        let publish_res = swarm
+                            .behaviour_mut()
+                            .gossipsub
+                            .publish(message.topic, bytes);
+
+                        info!(
+                            "gossip part1 broadcast: session_id={}, ok={}",
+                            msg.session_id,
+                            publish_res.is_ok()
+                        );
                     }
                     RoundKind::Part1 => {
                         let sender_peer = message.source.unwrap_or(propagation_source);
                         info!("gossip part1 received from {sender_peer}");
-                        if let Some(sender_identifier) =
-                            get_peer_identifier(&sender_peer, msg.session_id)
-                            && let Ok(incoming_package) =
-                                frost_secp256k1::keys::dkg::round1::Package::deserialize(
-                                    &msg.payload,
-                                )
-                        {
-                            let session = state
-                                .sessions
-                                .entry(msg.session_id)
-                                .or_insert_with(|| SessionState::new(msg.threshold));
-                            session
-                                .participants
-                                .entry(sender_peer)
-                                .or_insert(sender_identifier);
-                            session
-                                .round1_pub_pkgs
-                                .entry(sender_identifier)
-                                .or_insert(incoming_package);
-                            // check the number of pkgs is correct
-                            info!(
-                                "gossip part1 stored: session_id={}, total_pkgs={}",
-                                msg.session_id,
-                                session.round1_pub_pkgs.len()
-                            );
-                        } else {
-                            warn!("gossip part1 ignored: bad sender id or payload");
-                        }
+                        let sender_identifier =
+                            match get_peer_identifier(&sender_peer, msg.session_id) {
+                                Ok(v) => v,
+                                Err(err) => {
+                                    warn!(%err, "part 1 aborted, peer identifier derive failed");
+                                    return;
+                                }
+                            };
+                        let incoming_package =
+                            match frost_secp256k1::keys::dkg::round1::Package::deserialize(
+                                &msg.payload,
+                            ) {
+                                Ok(v) => v,
+                                Err(err) => {
+                                    warn!(%err, "part1 aborted, failed to deserialize incoming package");
+                                    return;
+                                }
+                            };
+
+                        let session = state
+                            .sessions
+                            .entry(msg.session_id)
+                            .or_insert_with(|| SessionState::new(msg.threshold));
+                        session
+                            .participants
+                            .entry(sender_peer)
+                            .or_insert(sender_identifier);
+                        session
+                            .round1_pub_pkgs
+                            .entry(sender_identifier)
+                            .or_insert(incoming_package);
+                        // check the number of pkgs is correct
+                        info!(
+                            "gossip part1 stored: session_id={}, total_pkgs={}",
+                            msg.session_id,
+                            session.round1_pub_pkgs.len()
+                        );
                     }
                     RoundKind::Part2 => {
                         info!("gossip part2 trigger: session_id={}", msg.session_id);
