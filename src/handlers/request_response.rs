@@ -39,7 +39,7 @@ pub fn handle(
                             .ok();
 
                             if let Some(sender_id) = sender_id {
-                                let curr_session = match app_state.sessions.get(&request.session_id)
+                                let session = match app_state.sessions.get_mut(&request.session_id)
                                 {
                                     Some(v) => v,
                                     None => {
@@ -48,23 +48,43 @@ pub fn handle(
                                     }
                                 };
 
-                                let mut_curr_session = &mut curr_session.clone();
+                                session.round2_pub_pkgs.insert(sender_id, pkg);
+                                let (_, max) = session.threshold;
+                                let expected = max.saturating_sub(1) as usize;
 
-                                mut_curr_session.round2_pub_pkgs.insert(sender_id, pkg);
-                                let (_, max) = curr_session.threshold;
-
-                                if curr_session.round2_pub_pkgs.len() == max as usize {
+                                if session.round2_pub_pkgs.len() == expected {
                                     info!(
                                         "gossip part3 trigger: session_id={}",
                                         request.session_id
                                     );
-                                    let round1_pkgs = &curr_session.round1_pub_pkgs;
-                                    let round2_pkgs = &curr_session.round2_pub_pkgs;
-                                    if let Some(round2_secret_pkg) = &curr_session.round2_secret {
+                                    let local_id = frost_secp256k1::Identifier::derive(
+                                        [
+                                            b"frost-id",
+                                            request.session_id.to_string().as_bytes(),
+                                            swarm.local_peer_id().to_bytes().as_ref(),
+                                        ]
+                                        .concat()
+                                        .as_slice(),
+                                    )
+                                    .ok();
+                                    let round1_pkgs = match local_id {
+                                        Some(local_id) => session
+                                            .round1_pub_pkgs
+                                            .iter()
+                                            .filter(|(id, _)| **id != local_id)
+                                            .map(|(id, pkg)| (*id, pkg.clone()))
+                                            .collect(),
+                                        None => {
+                                            warn!("part3 skipped: local identifier derive failed");
+                                            return;
+                                        }
+                                    };
+                                    let round2_pkgs = &session.round2_pub_pkgs;
+                                    if let Some(round2_secret_pkg) = &session.round2_secret {
                                         let (secret_pkg, pub_pkg) =
                                             match frost_secp256k1::keys::dkg::part3(
                                                 round2_secret_pkg,
-                                                round1_pkgs,
+                                                &round1_pkgs,
                                                 round2_pkgs,
                                             ) {
                                                 Ok(v) => {
@@ -76,6 +96,8 @@ pub fn handle(
                                                     return;
                                                 }
                                             };
+                                    } else {
+                                        warn!("part3 skipped: missing round2 secret");
                                     }
                                 }
                             }

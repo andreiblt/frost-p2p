@@ -1,4 +1,6 @@
-use frost_secp256k1::rand_core;
+use std::collections::BTreeMap;
+
+use frost_secp256k1::{Identifier, keys::dkg, rand_core};
 use libp2p::{
     PeerId, Swarm,
     gossipsub::{self, Event},
@@ -14,8 +16,8 @@ use crate::state::{AppState, SessionState};
 fn get_peer_identifier(
     peer_id: &PeerId,
     session_id: Uuid,
-) -> Result<frost_secp256k1::Identifier, frost_secp256k1::Error> {
-    frost_secp256k1::Identifier::derive(
+) -> Result<Identifier, frost_secp256k1::Error> {
+    Identifier::derive(
         [
             b"frost-id",
             session_id.to_string().as_bytes(),
@@ -38,8 +40,9 @@ fn send_round2_packages(
     swarm: &mut Swarm<FrostBehaviour>,
     session_id: Uuid,
     session: &SessionState,
+    outgoing: &BTreeMap<Identifier, dkg::round2::Package>,
 ) {
-    let part2_pkgs = &session.round2_pub_pkgs;
+    let part2_pkgs = outgoing;
     info!(
         "gossip part2 send: recipients={}, participants={}",
         part2_pkgs.len(),
@@ -161,14 +164,13 @@ fn handle_part1(
             }
         };
 
-    let mut session = match state.sessions.get(&msg.session_id) {
+    let session = match state.sessions.get_mut(&msg.session_id) {
         Some(v) => v,
         None => {
             warn!("ERR, no available session");
             return;
         }
-    }
-    .clone();
+    };
 
     session
         .participants
@@ -185,52 +187,45 @@ fn handle_part1(
     );
 
     let (_, max) = msg.threshold;
-    if session.round1_pub_pkgs.len() == max as usize {
-        info!("gossip part2 trigger: session_id={}", msg.session_id);
-        send_round2_packages(swarm, msg.session_id, &session);
-    }
-
-    if session.round2_pub_pkgs.len() == max as usize {
-        info!("gossip part3 trigger: session_id={}", msg.session_id);
-        // send_round3_packages(swarm, session_id, session);
-    }
-}
-
-fn handle_part3_trigger(
-    swarm: &mut Swarm<FrostBehaviour>,
-    state: &mut AppState,
-    msg: &GossipMessage,
-) {
-    info!("gossip part3 trigger: session_id={}", msg.session_id);
-    if let Some(curr_session) = state.sessions.get(&msg.session_id) {
-        let round1_pkgs = &curr_session.round1_pub_pkgs;
-        let round2_pkgs = &curr_session.round2_pub_pkgs;
-        if let Some(round2_secret_pkg) = &curr_session.round2_secret {
-            let (secret_pkg, pub_pkg) = match frost_secp256k1::keys::dkg::part3(
-                round2_secret_pkg,
-                round1_pkgs,
-                round2_pkgs,
-            ) {
-                Ok(v) => v,
-                Err(err) => {
-                    warn!(%err, "part1 aborted, dkg part1 failed");
-                    return;
-                }
-            };
+    if session.round1_pub_pkgs.len() == max as usize && session.round2_secret.is_none() {
+        let local_identifier = match get_peer_identifier(swarm.local_peer_id(), msg.session_id) {
+            Ok(v) => v,
+            Err(err) => {
+                warn!(%err, "part2 skipped, local identifier derive failed");
+                return;
+            }
+        };
+        let round1_others: BTreeMap<Identifier, dkg::round1::Package> = session
+            .round1_pub_pkgs
+            .iter()
+            .filter(|(id, _)| **id != local_identifier)
+            .map(|(id, pkg)| (*id, pkg.clone()))
+            .collect();
+        let expected = max.saturating_sub(1) as usize;
+        if round1_others.len() != expected {
+            warn!(
+                "gossip part2 skipped: expected {expected} round1 packages, got {}",
+                round1_others.len()
+            );
+            return;
         }
-    }
-}
-
-fn handle_part2_trigger(
-    swarm: &mut Swarm<FrostBehaviour>,
-    state: &mut AppState,
-    msg: &GossipMessage,
-) {
-    info!("gossip part2 trigger: session_id={}", msg.session_id);
-    if let Some(cur_session) = state.sessions.get(&msg.session_id) {
-        send_round2_packages(swarm, msg.session_id, cur_session);
-    } else {
-        warn!("gossip part2 ignored: no available session");
+        let round1_secret = match session.round1_secret.take() {
+            Some(v) => v,
+            None => {
+                warn!("gossip part2 skipped: missing round1 secret");
+                return;
+            }
+        };
+        let (round2_secret, round2_pkgs) = match dkg::part2(round1_secret, &round1_others) {
+            Ok(v) => v,
+            Err(err) => {
+                warn!(%err, "part2 aborted, dkg part2 failed");
+                return;
+            }
+        };
+        session.round2_secret = Some(round2_secret);
+        info!("gossip part2 trigger: session_id={}", msg.session_id);
+        send_round2_packages(swarm, msg.session_id, session, &round2_pkgs);
     }
 }
 
@@ -257,10 +252,7 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                     RoundKind::Part1 => {
                         let sender_peer = message.source.unwrap_or(propagation_source);
                         handle_part1(swarm, state, &msg, sender_peer);
-                        handle_part2_trigger(swarm, state, &msg);
                     }
-                    RoundKind::Part2 => {}
-                    RoundKind::Part3 => {}
                     _ => {}
                 }
             } else {
