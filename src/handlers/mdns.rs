@@ -6,18 +6,13 @@ use crate::state::AppState;
 pub fn handle(swarm: &mut Swarm<FrostBehaviour>, _state: &mut AppState, event: mdns::Event) {
     match event {
         mdns::Event::Discovered(list) => {
-            for (peer_id, _) in list {
-                println!("Discovered: {peer_id}");
-                // registry.upsert_addr(peer_id, addr.clone());
-                // swarm.add_peer_address(peer_id, addr.clone());
-                // let _ = swarm.dial(addr);
-                swarm.behaviour_mut().gossipsub.add_explicit_peer(&peer_id);
+            for (peer_id, addr) in list {
+                swarm.add_peer_address(peer_id, addr.clone());
+                let _ = swarm.dial(addr);
             }
         }
         mdns::Event::Expired(list) => {
-            for (peer_id, addr) in list {
-                println!("mDNS expired: {peer_id} @ {addr}");
-                // registry.remove_addr(&peer, &addr);
+            for (peer_id, _) in list {
                 swarm
                     .behaviour_mut()
                     .gossipsub
