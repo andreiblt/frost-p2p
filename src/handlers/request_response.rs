@@ -1,3 +1,6 @@
+use std::fs;
+use std::path::PathBuf;
+
 use libp2p::{Swarm, request_response};
 use tracing::{info, warn};
 
@@ -96,6 +99,19 @@ pub fn handle(
                                                     return;
                                                 }
                                             };
+                                        match save_key_package(
+                                            request.session_id,
+                                            swarm.local_peer_id(),
+                                            &secret_pkg,
+                                        ) {
+                                            Ok(path) => {
+                                                info!("key package saved: {}", path.display());
+                                            }
+                                            Err(err) => {
+                                                warn!(%err, "failed to save key package");
+                                            }
+                                        }
+                                        session.public_key_package = Some(pub_pkg);
                                     } else {
                                         warn!("part3 skipped: missing round2 secret");
                                     }
@@ -147,4 +163,23 @@ pub fn validate_req(req: &FrostReq) -> (bool, Option<String>) {
     }
 
     (true, None)
+}
+
+fn save_key_package(
+    session_id: uuid::Uuid,
+    peer_id: &libp2p::PeerId,
+    key: &frost_secp256k1::keys::KeyPackage,
+) -> std::io::Result<PathBuf> {
+    let dir = PathBuf::from("frost_secrets");
+    fs::create_dir_all(&dir)?;
+    let filename = format!("{session_id}-{peer_id}.keypkg");
+    let path = dir.join(filename);
+    let bytes = key.serialize().expect("serialize key package");
+    fs::write(&path, &bytes)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(path)
 }
