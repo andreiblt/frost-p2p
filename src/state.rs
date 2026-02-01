@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use frost_secp256k1::{Identifier, keys::dkg};
 use libp2p::PeerId;
@@ -11,6 +11,7 @@ use crate::registry::PeerRegistry;
 pub struct AppState {
     pub registry: PeerRegistry,
     pub sessions: HashMap<Uuid, SessionState>,
+    pub gossip_subscribers: HashSet<PeerId>,
 }
 
 impl AppState {
@@ -18,6 +19,7 @@ impl AppState {
         Self {
             registry: PeerRegistry::new(),
             sessions: HashMap::new(),
+            gossip_subscribers: HashSet::new(),
         }
     }
 }

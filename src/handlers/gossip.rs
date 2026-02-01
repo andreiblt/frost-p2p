@@ -269,9 +269,13 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
         }
         Event::Subscribed { peer_id, topic } => {
             info!("gossip subscribed: {peer_id} on {topic}");
+            if peer_id != *swarm.local_peer_id() {
+                state.gossip_subscribers.insert(peer_id);
+            }
         }
         Event::Unsubscribed { peer_id, topic } => {
             info!("gossip unsubscribed: {peer_id} on {topic}");
+            state.gossip_subscribers.remove(&peer_id);
         }
         _ => {}
     }

@@ -1,5 +1,4 @@
 use std::error::Error;
-use std::pin::Pin;
 use std::time::Duration;
 
 use futures::StreamExt;
@@ -8,7 +7,7 @@ use libp2p::gossipsub;
 use libp2p::{
     Multiaddr, Swarm, SwarmBuilder, identity::Keypair, noise, swarm::SwarmEvent, tcp, yamux,
 };
-use tokio::time::Sleep;
+use tokio::time;
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
@@ -84,9 +83,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
     swarm.behaviour_mut().gossipsub.subscribe(&topic)?;
     swarm.listen_on(LISTEN_ADDR.parse()?)?;
 
+    let threshold = (2u16, 2u16);
+
     let trigger_init = std::env::var("TRIGGER_INIT").ok().as_deref() == Some("1");
-    let mut trigger_sleep: Option<Pin<Box<Sleep>>> =
-        trigger_init.then(|| Box::pin(tokio::time::sleep(Duration::from_secs(30))));
+    let min_gossip_peers: usize = threshold.1 as usize;
+    let mut pending_init = trigger_init;
+    let mut last_sub_count = 0usize;
+    let mut init_interval = time::interval(Duration::from_secs(1));
 
     if let Some(addr) = std::env::args().nth(1) {
         let remote: Multiaddr = addr.parse()?;
@@ -94,15 +97,24 @@ async fn main() -> Result<(), Box<dyn Error>> {
         println!("Dialed {addr}")
     }
 
+    if pending_init {
+        println!("Init pending: waiting for {min_gossip_peers} gossip subscribers");
+    }
+
     loop {
-        if let Some(sleep) = trigger_sleep.as_mut() {
-            tokio::select! {
-                _ = sleep.as_mut() => {
+        tokio::select! {
+            _ = init_interval.tick(), if pending_init => {
+                let sub_count = app_state.gossip_subscribers.len();
+                if sub_count != last_sub_count {
+                    println!("Init pending: need {min_gossip_peers} peers, have {sub_count}");
+                    last_sub_count = sub_count;
+                }
+                if sub_count >= min_gossip_peers {
                     let session_id = Uuid::new_v4();
                     let msg = GossipMessage {
                         session_id,
                         round_kind: RoundKind::Init,
-                        threshold: (2, 2),
+                        threshold,
                         payload: Vec::new(),
                     };
                     let bytes = serde_json::to_vec(&msg).expect("encode init gossip msg");
@@ -111,15 +123,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     } else {
                         println!("Triggered init session {session_id}");
                     }
-                    trigger_sleep = None;
-                }
-                event = swarm.select_next_some() => {
-                    handle_swarm_event(&mut swarm, &mut app_state, event);
+                    pending_init = false;
                 }
             }
-        } else {
-            let event = swarm.select_next_some().await;
-            handle_swarm_event(&mut swarm, &mut app_state, event);
+            event = swarm.select_next_some() => {
+                handle_swarm_event(&mut swarm, &mut app_state, event);
+            }
         }
     }
 }
