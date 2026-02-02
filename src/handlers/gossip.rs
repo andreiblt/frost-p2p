@@ -28,14 +28,6 @@ fn get_peer_identifier(
     )
 }
 
-// fn send_round3_packages(
-//     swarm: &mut Swarm<FrostBehaviour>,
-//     session_id: Uuid,
-//     session: &SessionState,
-// ) {
-//     let part3_pkgs = &session.round2_pub_pkgs
-// }
-
 fn send_round2_packages(
     swarm: &mut Swarm<FrostBehaviour>,
     session_id: Uuid,
