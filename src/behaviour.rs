@@ -30,6 +30,11 @@ pub enum MessageType {
     Round2,
     Close,
     Invalid,
+
+    SignInit,
+    SignPart1,
+    SignPart2,
+    SignAggregate,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
