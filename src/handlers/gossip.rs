@@ -73,6 +73,7 @@ fn handle_init(
     state: &mut AppState,
     msg: &GossipMessage,
     topic: gossipsub::TopicHash,
+    propagation_source: PeerId,
     peer_id: PeerId,
 ) {
     let (min, max) = msg.threshold;
@@ -81,9 +82,15 @@ fn handle_init(
         .sessions
         .entry(msg.session_id)
         .or_insert_with(|| SessionState::new((min, max)));
+    if session.initiator.is_some() {
+        info!("init gossip ignore, round 1 initiator already exists");
+        return;
+    }
+
+    session.initiator = Some(propagation_source);
 
     if session.round1_secret.is_some() {
-        info!("gossip ignore, round 1 secret already exists");
+        info!("init gossip ignore, round 1 secret already exists");
         return;
     }
 
@@ -240,7 +247,14 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                 );
                 let peer_id = *swarm.local_peer_id();
                 match msg.round_kind {
-                    RoundKind::Init => handle_init(swarm, state, &msg, message.topic, peer_id),
+                    RoundKind::Init => handle_init(
+                        swarm,
+                        state,
+                        &msg,
+                        message.topic,
+                        propagation_source,
+                        peer_id,
+                    ),
                     RoundKind::Part1 => {
                         let sender_peer = message.source.unwrap_or(propagation_source);
                         handle_part1(swarm, state, &msg, sender_peer);
