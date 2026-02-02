@@ -26,6 +26,7 @@ impl AppState {
 
 #[derive(Clone)]
 pub struct SessionState {
+    pub initiator: Option<PeerId>,
     pub threshold: (u16, u16),
     pub participants: HashMap<PeerId, Identifier>,
     pub round1_secret: Option<dkg::round1::SecretPackage>,
@@ -38,6 +39,7 @@ pub struct SessionState {
 impl SessionState {
     pub fn new(threshold: (u16, u16)) -> Self {
         Self {
+            initiator: None,
             threshold,
             participants: HashMap::new(),
             round1_secret: None,
