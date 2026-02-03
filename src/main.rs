@@ -18,7 +18,7 @@ use frost::handlers::{
 };
 use frost::state::AppState;
 const LISTEN_ADDR: &str = "/ip4/0.0.0.0/tcp/0";
-const FROST_TOPIC: &str = "frost/key-exchange";
+const FROST_TOPIC: &str = "frost/dkg-sign";
 
 fn handle_swarm_event(
     swarm: &mut Swarm<FrostBehaviour>,
