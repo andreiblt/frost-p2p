@@ -42,11 +42,12 @@ fn send_round2_packages(
     info!(
         "gossip part2 send: recipients={}, participants={}",
         part2_pkgs.len(),
-        session.participants_keygen.len()
+        session.public.participants_keygen.len()
     );
 
     for (recipient_id, pkg) in part2_pkgs {
         if let Some(peer_id) = session
+            .public
             .participants_keygen
             .iter()
             .find_map(|(peer_id, id)| (id == recipient_id).then_some(*peer_id))
@@ -86,14 +87,14 @@ fn handle_init(
         .sessions
         .entry(msg.session_id)
         .or_insert_with(|| SessionState::new((min, max)));
-    if session.initiator.is_some() {
+    if session.public.initiator.is_some() {
         info!("init gossip ignore, round 1 initiator already exists");
         return;
     }
 
-    session.initiator = Some(propagation_source);
+    session.public.initiator = Some(propagation_source);
 
-    if session.round1_secret.is_some() {
+    if session.private.round1_secret.is_some() {
         info!("init gossip ignore, round 1 secret already exists");
         return;
     }
@@ -119,13 +120,15 @@ fn handle_init(
         }
     };
     session
+        .public
         .participants_keygen
         .entry(peer_id)
         .or_insert(current_peer_identifier);
-    session.round1_secret = Some(secret_pkg);
+    session.private.round1_secret = Some(secret_pkg);
 
     let payload = pub_pkg.serialize().expect("serialize round 1 pkg");
     session
+        .public
         .round1_pub_pkgs
         .insert(current_peer_identifier, pub_pkg);
     let out = GossipMessage {
@@ -176,21 +179,23 @@ fn handle_part1(
     };
 
     session
+        .public
         .participants_keygen
         .entry(sender_peer)
         .or_insert(sender_identifier);
     session
+        .public
         .round1_pub_pkgs
         .entry(sender_identifier)
         .or_insert(incoming_package);
     info!(
         "gossip part1 stored: session_id={}, total_pkgs={}",
         msg.session_id,
-        session.round1_pub_pkgs.len()
+        session.public.round1_pub_pkgs.len()
     );
 
     let (_, max) = msg.threshold;
-    if session.round1_pub_pkgs.len() == max as usize && session.round2_secret.is_none() {
+    if session.public.round1_pub_pkgs.len() == max as usize && session.private.round2_secret.is_none() {
         let local_identifier = match get_peer_identifier(swarm.local_peer_id(), msg.session_id) {
             Ok(v) => v,
             Err(err) => {
@@ -199,6 +204,7 @@ fn handle_part1(
             }
         };
         let round1_others: BTreeMap<Identifier, dkg::round1::Package> = session
+            .public
             .round1_pub_pkgs
             .iter()
             .filter(|(id, _)| **id != local_identifier)
@@ -212,7 +218,7 @@ fn handle_part1(
             );
             return;
         }
-        let round1_secret = match session.round1_secret.take() {
+        let round1_secret = match session.private.round1_secret.take() {
             Some(v) => v,
             None => {
                 warn!("gossip part2 skipped: missing round1 secret");
@@ -226,7 +232,7 @@ fn handle_part1(
                 return;
             }
         };
-        session.round2_secret = Some(round2_secret);
+        session.private.round2_secret = Some(round2_secret);
         info!("gossip part2 trigger: session_id={}", msg.session_id);
         send_round2_packages(swarm, msg.session_id, session, &round2_pkgs);
     }
@@ -284,7 +290,7 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                                 }
                             };
 
-                        let initiator = match curr_session.initiator {
+                        let initiator = match curr_session.public.initiator {
                             Some(v) => v,
                             None => {
                                 warn!("gossip part3 aborted, initiator not set");
@@ -298,6 +304,7 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                         }
 
                         let participants_keysign = match curr_session
+                            .public
                             .participants_keygen
                             .get(&propagation_source)
                         {
@@ -311,11 +318,12 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                         };
 
                         curr_session
+                            .public
                             .participants_keysign
                             .insert(propagation_source, *participants_keysign);
 
-                        if curr_session.participants_keysign.len()
-                            != curr_session.participants_keygen.len()
+                        if curr_session.public.participants_keysign.len()
+                            != curr_session.public.participants_keygen.len()
                         {
                             return;
                         }
@@ -351,7 +359,7 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                                     return;
                                 }
                             };
-                        let initiator = match curr_session.initiator {
+                        let initiator = match curr_session.public.initiator {
                             Some(v) => v,
                             None => {
                                 warn!("gossip sign part1 aborted, initiator not set");
@@ -365,7 +373,7 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                             return;
                         }
 
-                        if !curr_session.participants_keysign.contains_key(&local_peer) {
+                        if !curr_session.public.participants_keysign.contains_key(&local_peer) {
                             warn!(
                                 "gossip sign part1 ignored, current peer not in signing participants"
                             );
@@ -396,6 +404,7 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                             }
                         };
                         curr_session
+                            .private
                             .sign_commitments
                             .insert(peer_identifier, nonces);
 

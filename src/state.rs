@@ -26,31 +26,45 @@ impl AppState {
 
 #[derive(Clone)]
 pub struct SessionState {
+    pub public: PublicSessionState,
+    pub private: PrivateSessionState,
+}
+
+#[derive(Clone)]
+pub struct PublicSessionState {
     pub initiator: Option<PeerId>,
     pub threshold: (u16, u16),
     pub participants_keygen: HashMap<PeerId, Identifier>,
     pub participants_keysign: HashMap<PeerId, Identifier>,
-    pub round1_secret: Option<dkg::round1::SecretPackage>,
     pub round1_pub_pkgs: BTreeMap<Identifier, dkg::round1::Package>,
-    pub round2_secret: Option<dkg::round2::SecretPackage>,
     pub round2_pub_pkgs: BTreeMap<Identifier, dkg::round2::Package>,
     pub public_key_package: Option<frost_secp256k1::keys::PublicKeyPackage>,
+}
+
+#[derive(Clone)]
+pub struct PrivateSessionState {
+    pub round1_secret: Option<dkg::round1::SecretPackage>,
+    pub round2_secret: Option<dkg::round2::SecretPackage>,
     pub sign_commitments: HashMap<Identifier, frost_secp256k1::round1::SigningNonces>,
 }
 
 impl SessionState {
     pub fn new(threshold: (u16, u16)) -> Self {
         Self {
-            initiator: None,
-            threshold,
-            participants_keygen: HashMap::new(),
-            participants_keysign: HashMap::new(),
-            round1_secret: None,
-            round1_pub_pkgs: BTreeMap::new(),
-            round2_secret: None,
-            round2_pub_pkgs: BTreeMap::new(),
-            public_key_package: None,
-            sign_commitments: HashMap::new(),
+            public: PublicSessionState {
+                initiator: None,
+                threshold,
+                participants_keygen: HashMap::new(),
+                participants_keysign: HashMap::new(),
+                round1_pub_pkgs: BTreeMap::new(),
+                round2_pub_pkgs: BTreeMap::new(),
+                public_key_package: None,
+            },
+            private: PrivateSessionState {
+                round1_secret: None,
+                round2_secret: None,
+                sign_commitments: HashMap::new(),
+            },
         }
     }
 }

@@ -55,11 +55,11 @@ pub fn handle(
                                     }
                                 };
 
-                                session.round2_pub_pkgs.insert(sender_id, pkg);
-                                let (_, max) = session.threshold;
+                                session.public.round2_pub_pkgs.insert(sender_id, pkg);
+                                let (_, max) = session.public.threshold;
                                 let expected = max.saturating_sub(1) as usize;
 
-                                if session.round2_pub_pkgs.len() == expected {
+                                if session.public.round2_pub_pkgs.len() == expected {
                                     info!(
                                         "gossip part3 trigger: session_id={}",
                                         request.session_id
@@ -76,6 +76,7 @@ pub fn handle(
                                     .ok();
                                     let round1_pkgs = match local_id {
                                         Some(local_id) => session
+                                            .public
                                             .round1_pub_pkgs
                                             .iter()
                                             .filter(|(id, _)| **id != local_id)
@@ -86,8 +87,8 @@ pub fn handle(
                                             return;
                                         }
                                     };
-                                    let round2_pkgs = &session.round2_pub_pkgs;
-                                    if let Some(round2_secret_pkg) = &session.round2_secret {
+                                    let round2_pkgs = &session.public.round2_pub_pkgs;
+                                    if let Some(round2_secret_pkg) = &session.private.round2_secret {
                                         let (secret_pkg, pub_pkg) =
                                             match frost_secp256k1::keys::dkg::part3(
                                                 round2_secret_pkg,
@@ -115,12 +116,12 @@ pub fn handle(
                                                 warn!(%err, "failed to save key package");
                                             }
                                         }
-                                        session.public_key_package = Some(pub_pkg);
+                                        session.public.public_key_package = Some(pub_pkg);
 
                                         let out = GossipMessage {
                                             session_id: request.session_id,
                                             round_kind: RoundKind::Part3,
-                                            threshold: session.threshold,
+                                            threshold: session.public.threshold,
                                             payload: vec![],
                                         };
                                         let bytes =
