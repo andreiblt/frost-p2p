@@ -69,7 +69,6 @@ pub enum RoundKind {
     Part1,
     Part2,
     Part3,
-    Close,
 }
 
 // Maybe use identify as Box
