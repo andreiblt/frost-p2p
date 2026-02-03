@@ -1,13 +1,17 @@
 use std::fs;
 use std::path::PathBuf;
 
-use libp2p::{Swarm, request_response};
+use libp2p::{Swarm, gossipsub, request_response};
 use tracing::{info, warn};
 
 use crate::{
-    behaviour::{FrostBehaviour, FrostReq, FrostRes, MessageType, PROTOCOL_VERSION},
+    behaviour::{
+        FrostBehaviour, FrostReq, FrostRes, GossipMessage, MessageType, PROTOCOL_VERSION, RoundKind,
+    },
     state::AppState,
 };
+
+const FROST_TOPIC: &str = "frost/dkg-sign";
 
 pub fn handle(
     swarm: &mut Swarm<FrostBehaviour>,
@@ -112,6 +116,28 @@ pub fn handle(
                                             }
                                         }
                                         session.public_key_package = Some(pub_pkg);
+
+                                        let out = GossipMessage {
+                                            session_id: request.session_id,
+                                            round_kind: RoundKind::Part3,
+                                            threshold: session.threshold,
+                                            payload: vec![],
+                                        };
+                                        let bytes =
+                                            serde_json::to_vec(&out).expect("encode gossip msg");
+
+                                        let frost_topic = gossipsub::IdentTopic::new(FROST_TOPIC);
+
+                                        let publish_res = swarm
+                                            .behaviour_mut()
+                                            .gossipsub
+                                            .publish(frost_topic, bytes);
+
+                                        info!(
+                                            "gossip part3 broadcast: session_id={}, ok={}",
+                                            request.session_id,
+                                            publish_res.is_ok()
+                                        );
                                     } else {
                                         warn!("part3 skipped: missing round2 secret");
                                     }
