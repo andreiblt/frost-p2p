@@ -270,13 +270,14 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                                 return;
                             }
                         };
-                        let curr_session = match state.sessions.get(&deserialized_msg.session_id) {
-                            Some(v) => v,
-                            None => {
-                                warn!("gossip part3 aborted, session not found");
-                                return;
-                            }
-                        };
+                        let curr_session =
+                            match state.sessions.get_mut(&deserialized_msg.session_id) {
+                                Some(v) => v,
+                                None => {
+                                    warn!("gossip part3 aborted, session not found");
+                                    return;
+                                }
+                            };
 
                         let initiator = match curr_session.initiator {
                             Some(v) => v,
@@ -288,6 +289,83 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
 
                         if local_peer != initiator {
                             warn!("gossip part3 ignored, not the initiator");
+                            return;
+                        }
+
+                        let participants_keysign = match curr_session
+                            .participants_keygen
+                            .get(&propagation_source)
+                        {
+                            Some(v) => v,
+                            None => {
+                                warn!(
+                                    "gossip part3 aborted, participant not found in keygen participants"
+                                );
+                                return;
+                            }
+                        };
+
+                        curr_session
+                            .participants_keysign
+                            .insert(propagation_source, *participants_keysign);
+
+                        if curr_session.participants_keysign.len()
+                            != curr_session.participants_keygen.len()
+                        {
+                            return;
+                        }
+
+                        let out = GossipMessage {
+                            session_id: deserialized_msg.session_id,
+                            round_kind: RoundKind::SignInit,
+                            threshold: deserialized_msg.threshold,
+                            payload: vec![],
+                        };
+                        let bytes = serde_json::to_vec(&out).expect("encode gossip msg");
+                        let _ = swarm
+                            .behaviour_mut()
+                            .gossipsub
+                            .publish(message.topic, bytes);
+                    }
+                    RoundKind::SignInit => {
+                        let local_peer = *swarm.local_peer_id();
+                        let deserialized_msg = match serde_json::from_slice::<GossipMessage>(
+                            &message.data,
+                        ) {
+                            Ok(v) => v,
+                            Err(err) => {
+                                warn!(%err, "gossip sign part1 aborted, failed to deserialize message");
+                                return;
+                            }
+                        };
+                        let curr_session =
+                            match state.sessions.get_mut(&deserialized_msg.session_id) {
+                                Some(v) => v,
+                                None => {
+                                    warn!("gossip sign part1 aborted, session not found");
+                                    return;
+                                }
+                            };
+
+                        let initiator = match curr_session.initiator {
+                            Some(v) => v,
+                            None => {
+                                warn!("gossip sign part1 aborted, initiator not set");
+                                return;
+                            }
+                        };
+
+                        if local_peer == initiator {
+                            warn!(
+                                "gossip sign part1 ignored, the initiator doesn't participate in signing"
+                            );
+                            return;
+                        }
+
+                        if !curr_session.participants_keysign.contains_key(&local_peer) {
+                            warn!(
+                                "gossip sign part1 ignored, current peer not in signing participants"
+                            );
                             return;
                         }
                     }
