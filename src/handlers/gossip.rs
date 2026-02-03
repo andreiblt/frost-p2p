@@ -38,12 +38,12 @@ fn send_round2_packages(
     info!(
         "gossip part2 send: recipients={}, participants={}",
         part2_pkgs.len(),
-        session.participants.len()
+        session.participants_keygen.len()
     );
 
     for (recipient_id, pkg) in part2_pkgs {
         if let Some(peer_id) = session
-            .participants
+            .participants_keygen
             .iter()
             .find_map(|(peer_id, id)| (id == recipient_id).then_some(*peer_id))
         {
@@ -115,7 +115,7 @@ fn handle_init(
         }
     };
     session
-        .participants
+        .participants_keygen
         .entry(peer_id)
         .or_insert(current_peer_identifier);
     session.round1_secret = Some(secret_pkg);
@@ -172,7 +172,7 @@ fn handle_part1(
     };
 
     session
-        .participants
+        .participants_keygen
         .entry(sender_peer)
         .or_insert(sender_identifier);
     session
@@ -258,6 +258,38 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                     RoundKind::Part1 => {
                         let sender_peer = message.source.unwrap_or(propagation_source);
                         handle_part1(swarm, state, &msg, sender_peer);
+                    }
+                    RoundKind::Part3 => {
+                        let local_peer = *swarm.local_peer_id();
+                        let deserialized_msg = match serde_json::from_slice::<GossipMessage>(
+                            &message.data,
+                        ) {
+                            Ok(v) => v,
+                            Err(err) => {
+                                warn!(%err, "gossip part3 aborted, failed to deserialize message");
+                                return;
+                            }
+                        };
+                        let curr_session = match state.sessions.get(&deserialized_msg.session_id) {
+                            Some(v) => v,
+                            None => {
+                                warn!("gossip part3 aborted, session not found");
+                                return;
+                            }
+                        };
+
+                        let initiator = match curr_session.initiator {
+                            Some(v) => v,
+                            None => {
+                                warn!("gossip part3 aborted, initiator not set");
+                                return;
+                            }
+                        };
+
+                        if local_peer != initiator {
+                            warn!("gossip part3 ignored, not the initiator");
+                            return;
+                        }
                     }
                     _ => {}
                 }
