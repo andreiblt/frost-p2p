@@ -35,6 +35,7 @@ pub struct SessionState {
     pub round2_secret: Option<dkg::round2::SecretPackage>,
     pub round2_pub_pkgs: BTreeMap<Identifier, dkg::round2::Package>,
     pub public_key_package: Option<frost_secp256k1::keys::PublicKeyPackage>,
+    pub sign_commitments: HashMap<Identifier, frost_secp256k1::round1::SigningNonces>,
 }
 
 impl SessionState {
@@ -49,6 +50,7 @@ impl SessionState {
             round2_secret: None,
             round2_pub_pkgs: BTreeMap::new(),
             public_key_package: None,
+            sign_commitments: HashMap::new(),
         }
     }
 }
