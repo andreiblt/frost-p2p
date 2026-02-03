@@ -1,6 +1,10 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fs, io};
 
-use frost_secp256k1::{Identifier, keys::dkg, rand_core};
+use frost_secp256k1::{
+    Identifier,
+    keys::dkg,
+    rand_core::{self, OsRng},
+};
 use libp2p::{
     PeerId, Swarm,
     gossipsub::{self, Event},
@@ -270,6 +274,7 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                                 return;
                             }
                         };
+                        println!("{}", deserialized_msg.session_id);
                         let curr_session =
                             match state.sessions.get_mut(&deserialized_msg.session_id) {
                                 Some(v) => v,
@@ -346,7 +351,6 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                                     return;
                                 }
                             };
-
                         let initiator = match curr_session.initiator {
                             Some(v) => v,
                             None => {
@@ -354,7 +358,6 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                                 return;
                             }
                         };
-
                         if local_peer == initiator {
                             warn!(
                                 "gossip sign part1 ignored, the initiator doesn't participate in signing"
@@ -368,6 +371,46 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                             );
                             return;
                         }
+                        let signing_package = match load_key_package(
+                            deserialized_msg.session_id,
+                            &peer_id,
+                        ) {
+                            Ok(v) => v,
+                            Err(err) => {
+                                warn!(%err, "gossip sign part1 aborted, failed to load key package");
+                                return;
+                            }
+                        };
+                        let (nonces, commitments) = frost_secp256k1::round1::commit(
+                            signing_package.signing_share(),
+                            &mut OsRng,
+                        );
+                        let peer_identifier = match get_peer_identifier(
+                            &peer_id,
+                            deserialized_msg.session_id,
+                        ) {
+                            Ok(v) => v,
+                            Err(err) => {
+                                warn!(%err, "gossip sign part1 aborted, peer identifier derive failed");
+                                return;
+                            }
+                        };
+                        curr_session
+                            .sign_commitments
+                            .insert(peer_identifier, nonces);
+
+                        let out = GossipMessage {
+                            session_id: deserialized_msg.session_id,
+                            round_kind: RoundKind::SignPart1,
+                            threshold: deserialized_msg.threshold,
+                            payload: commitments.serialize().expect("serialize commitments"),
+                        };
+
+                        let bytes = serde_json::to_vec(&out).expect("encode gossip msg");
+                        let _ = swarm
+                            .behaviour_mut()
+                            .gossipsub
+                            .publish(message.topic, bytes);
                     }
                     _ => {}
                 }
@@ -387,4 +430,15 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
         }
         _ => {}
     }
+}
+
+fn load_key_package(
+    session_id: Uuid,
+    peer_id: &PeerId,
+) -> io::Result<frost_secp256k1::keys::KeyPackage> {
+    let path = format!("frost_secrets/{session_id}-{peer_id}.keypkg");
+    let bytes = fs::read(path)?;
+    let key = frost_secp256k1::keys::KeyPackage::deserialize(&bytes)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+    Ok(key)
 }
