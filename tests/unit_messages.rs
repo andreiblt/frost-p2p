@@ -7,7 +7,7 @@ fn serde_roundtrip_request() {
         message_id: "req-1".to_string(),
         protocol_v: "/frost/0.0.1".to_string(),
         session_id: Uuid::new_v4(),
-        msg_kind: RoundKind::KeygenInvite,
+        msg_kind: RoundKind::KeygenCommit,
         payload: vec![1, 2, 3, 4],
     };
     let data = serde_json::to_vec(&req).expect("serialize request");
@@ -15,7 +15,7 @@ fn serde_roundtrip_request() {
     assert_eq!(decoded.message_id, req.message_id);
     assert_eq!(decoded.protocol_v, req.protocol_v);
     assert_eq!(decoded.session_id, req.session_id);
-    assert!(matches!(decoded.msg_kind, RoundKind::KeygenInvite));
+    assert!(matches!(decoded.msg_kind, RoundKind::KeygenCommit));
     assert_eq!(decoded.payload, req.payload);
 }
 

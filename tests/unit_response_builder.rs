@@ -8,7 +8,7 @@ fn build_response_preserves_message_id() {
         message_id: "msg-123".to_string(),
         protocol_v: "/frost/0.0.1".to_string(),
         session_id: Uuid::new_v4(),
-        msg_kind: RoundKind::KeygenInvite,
+        msg_kind: RoundKind::KeygenCommit,
         payload: vec![1, 2, 3],
     };
     let res = build_response(&req);
