@@ -1,3 +1,4 @@
+mod aggregate;
 mod init;
 mod part1;
 mod part3;
@@ -70,7 +71,10 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                         );
                     }
                     RoundKind::SignPart2 => {
-                        sign_part2::handle(swarm, state, &msg, local_peer);
+                        sign_part2::handle(swarm, state, &msg, message.topic, local_peer);
+                    }
+                    RoundKind::Aggregate => {
+                        aggregate::handle(swarm, state, &msg, propagation_source, local_peer);
                     }
                     _ => {}
                 }

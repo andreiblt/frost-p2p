@@ -1,9 +1,9 @@
 mod round2;
 mod utils;
 
-use libp2p::request_response;
 use libp2p::Swarm;
-use tracing::{info, warn};
+use libp2p::request_response;
+use tracing::{info,};
 
 use crate::behaviour::{FrostBehaviour, FrostReq, FrostRes};
 use crate::state::AppState;

@@ -41,6 +41,7 @@ pub struct PublicSessionState {
     pub round2_pub_pkgs: BTreeMap<Identifier, dkg::round2::Package>,
     pub public_key_package: Option<frost_secp256k1::keys::PublicKeyPackage>,
     pub signing_commitments: BTreeMap<Identifier, frost_secp256k1::round1::SigningCommitments>,
+    pub signing_shares: BTreeMap<Identifier, frost_secp256k1::round2::SignatureShare>,
 }
 
 #[derive(Clone, Default)]
@@ -72,6 +73,7 @@ impl SessionState {
                 round2_pub_pkgs: BTreeMap::new(),
                 public_key_package: None,
                 signing_commitments: BTreeMap::new(),
+                signing_shares: BTreeMap::new(),
             },
             private: PrivateSessionState {
                 round1_secret: None,

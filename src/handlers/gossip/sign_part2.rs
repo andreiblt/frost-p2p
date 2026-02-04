@@ -1,7 +1,7 @@
-use libp2p::{PeerId, Swarm};
-use tracing::{info, warn};
+use libp2p::{PeerId, Swarm, gossipsub};
+use tracing::warn;
 
-use crate::behaviour::{FrostBehaviour, GossipMessage};
+use crate::behaviour::{FrostBehaviour, GossipMessage, RoundKind};
 use crate::handlers::gossip::utils::load_key_package;
 use crate::state::AppState;
 
@@ -9,6 +9,7 @@ pub fn handle(
     swarm: &mut Swarm<FrostBehaviour>,
     state: &mut AppState,
     msg: &GossipMessage,
+    topic: gossipsub::TopicHash,
     local_peer: PeerId,
 ) {
     let curr_session = match state.sessions.get_mut(&msg.session_id) {
@@ -66,5 +67,16 @@ pub fn handle(
                 return;
             }
         };
-    info!("============PEER SIGNATURE SHARE: {signature_share:?}================");
+
+    let payload = frost_secp256k1::round2::SignatureShare::serialize(&signature_share);
+
+    let out = GossipMessage {
+        session_id: msg.session_id,
+        round_kind: RoundKind::Aggregate,
+        threshold: msg.threshold,
+        payload,
+    };
+
+    let bytes = serde_json::to_vec(&out).expect("encode gossip msg");
+    let _ = swarm.behaviour_mut().gossipsub.publish(topic, bytes);
 }
