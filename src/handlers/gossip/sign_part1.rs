@@ -70,10 +70,16 @@ pub fn handle(
         return;
     }
 
-    // TODO: add message to state
+    let signing_message = match &curr_session.public.signing_message {
+        Some(v) => v,
+        None => {
+            warn!("gossip sign part2 aborted, signing message not set");
+            return;
+        }
+    };
     let signing_package = frost_secp256k1::SigningPackage::new(
         curr_session.public.signing_commitments.clone(),
-        b"message",
+        signing_message,
     );
 
     let payload = match signing_package.serialize() {

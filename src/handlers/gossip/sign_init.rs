@@ -40,6 +40,16 @@ pub fn handle(
         warn!("gossip sign part1 ignored, current peer not in signing participants");
         return;
     }
+
+    if let Some(existing) = &curr_session.public.signing_message {
+        if existing.as_slice() != msg.payload.as_slice() {
+            warn!("gossip sign part1 ignored, signing message mismatch");
+            return;
+        }
+    } else {
+        curr_session.public.signing_message = Some(msg.payload.clone());
+    }
+
     let signing_package = match load_key_package(msg.session_id, &local_peer) {
         Ok(v) => v,
         Err(err) => {

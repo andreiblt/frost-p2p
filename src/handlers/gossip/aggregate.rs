@@ -72,9 +72,16 @@ pub fn handle(
         }
     };
 
+    let signing_message = match &curr_session.public.signing_message {
+        Some(v) => v,
+        None => {
+            warn!("gossip sign aggregate aborted, signing message not set");
+            return;
+        }
+    };
     let signing_package = frost_secp256k1::SigningPackage::new(
         curr_session.public.signing_commitments.clone(),
-        b"message",
+        signing_message,
     );
 
     let group_signature = match frost_secp256k1::aggregate(
@@ -91,7 +98,7 @@ pub fn handle(
 
     let is_signature_valid = pubkey_package
         .verifying_key()
-        .verify(b"message", &group_signature)
+        .verify(signing_message, &group_signature)
         .is_ok();
 
     info!("is_signature_valid={}", is_signature_valid);

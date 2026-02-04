@@ -60,12 +60,26 @@ pub fn handle(
             return;
         }
 
-        let out = GossipMessage {
-            session_id: msg.session_id,
-            round_kind: RoundKind::SignInit,
-            threshold: msg.threshold,
-            payload: vec![],
-        };
+    let signing_message = match curr_session.public.signing_message.clone() {
+        Some(v) => v,
+        None => {
+            let env_message = std::env::var("SIGN_MESSAGE").ok();
+            let Some(env_message) = env_message else {
+                warn!("gossip sign init skipped: signing message not set (set SIGN_MESSAGE)");
+                return;
+            };
+            let bytes = env_message.into_bytes();
+            curr_session.public.signing_message = Some(bytes.clone());
+            bytes
+        }
+    };
+
+    let out = GossipMessage {
+        session_id: msg.session_id,
+        round_kind: RoundKind::SignInit,
+        threshold: msg.threshold,
+        payload: signing_message,
+    };
         let bytes = serde_json::to_vec(&out).expect("encode gossip msg");
         let _ = swarm
             .behaviour_mut()
