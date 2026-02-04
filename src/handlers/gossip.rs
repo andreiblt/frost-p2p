@@ -9,6 +9,8 @@ use libp2p::{
     PeerId, Swarm,
     gossipsub::{self, Event},
 };
+use serde::Serialize;
+use serde_json::value::Serializer;
 use tracing::{info, warn};
 use uuid::Uuid;
 
@@ -427,21 +429,100 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                         };
                         curr_session
                             .private
-                            .sign_commitments
+                            .sign_nonces
                             .insert(peer_identifier, nonces);
+                        curr_session
+                            .public
+                            .signing_commitments
+                            .insert(peer_identifier, commitments);
+
+                        if curr_session.public.signing_commitments.len()
+                            == curr_session.public.participants_keygen.len()
+                        {
+                            let encoded_commitments = match encode_commitments(
+                                &curr_session.public.signing_commitments,
+                            ) {
+                                Ok(v) => v,
+                                Err(err) => {
+                                    warn!(%err, "gossip sign part1 aborted, failed to encode commitments map");
+                                    return;
+                                }
+                            };
+                            let out = GossipMessage {
+                                session_id: deserialized_msg.session_id,
+                                round_kind: RoundKind::SignPart1,
+                                threshold: deserialized_msg.threshold,
+                                payload: encoded_commitments,
+                            };
+
+                            let bytes = serde_json::to_vec(&out).expect("encode gossip msg");
+                            let _ = swarm
+                                .behaviour_mut()
+                                .gossipsub
+                                .publish(message.topic, bytes);
+                        }
+                    }
+                    RoundKind::SignPart1 => {
+                        let local_peer = *swarm.local_peer_id();
+                        let deserialized_msg = match serde_json::from_slice::<GossipMessage>(
+                            &message.data,
+                        ) {
+                            Ok(v) => v,
+                            Err(err) => {
+                                warn!(%err, "gossip sign part1 aborted, failed to deserialize message");
+                                return;
+                            }
+                        };
+                        let curr_session =
+                            match state.sessions.get_mut(&deserialized_msg.session_id) {
+                                Some(v) => v,
+                                None => {
+                                    warn!("gossip sign part1 aborted, session not found");
+                                    return;
+                                }
+                            };
+                        let initiator = match curr_session.public.initiator {
+                            Some(v) => v,
+                            None => {
+                                warn!("gossip sign part1 aborted, initiator not set");
+                                return;
+                            }
+                        };
+                        if local_peer != initiator {
+                            warn!(
+                                "gossip sign part2 ignored, only the initiator can collect commitments and build signing package"
+                            );
+                            return;
+                        }
+                        let commitments_map = match decode_commitments(&deserialized_msg.payload) {
+                            Ok(v) => v,
+                            Err(err) => {
+                                warn!(%err, "gossip sign part2 aborted, failed to deserialize commitments map");
+                                return;
+                            }
+                        };
+
+                        // TODO: add message to state
+                        let signing_package =
+                            frost_secp256k1::SigningPackage::new(commitments_map, b"message");
+
+                        let payload = match signing_package.serialize() {
+                            Ok(v) => v,
+                            Err(err) => {
+                                warn!(%err, "gossip sign part2 aborted, failed to serialize signing package");
+                                return;
+                            }
+                        };
 
                         let out = GossipMessage {
                             session_id: deserialized_msg.session_id,
-                            round_kind: RoundKind::SignPart1,
+                            round_kind: RoundKind::SignPart2,
                             threshold: deserialized_msg.threshold,
-                            payload: commitments.serialize().expect("serialize commitments"),
+                            payload,
                         };
-
-                        let bytes = serde_json::to_vec(&out).expect("encode gossip msg");
-                        let _ = swarm
-                            .behaviour_mut()
-                            .gossipsub
-                            .publish(message.topic, bytes);
+                    }
+                    RoundKind::SignPart2 => {
+                        // as participants receive signing package
                     }
                     _ => {}
                 }
@@ -472,4 +553,30 @@ fn load_key_package(
     let key = frost_secp256k1::keys::KeyPackage::deserialize(&bytes)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
     Ok(key)
+}
+
+fn encode_commitments(
+    map: &BTreeMap<Identifier, frost_secp256k1::round1::SigningCommitments>,
+) -> Result<Vec<u8>, serde_json::Error> {
+    let list: Vec<(Vec<u8>, Vec<u8>)> = map
+        .iter()
+        .map(|(id, c)| (id.serialize(), c.serialize().unwrap()))
+        .collect();
+    serde_json::to_vec(&list)
+}
+
+fn decode_commitments(
+    bytes: &[u8],
+) -> Result<
+    BTreeMap<Identifier, frost_secp256k1::round1::SigningCommitments>,
+    Box<dyn std::error::Error>,
+> {
+    let list: Vec<(Vec<u8>, Vec<u8>)> = serde_json::from_slice(bytes)?;
+    let mut map = BTreeMap::new();
+    for (id_bytes, c_bytes) in list {
+        let id = Identifier::deserialize(&id_bytes)?;
+        let c = frost_secp256k1::round1::SigningCommitments::deserialize(&c_bytes)?;
+        map.insert(id, c);
+    }
+    Ok(map)
 }
