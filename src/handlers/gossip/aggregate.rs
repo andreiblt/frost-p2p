@@ -1,8 +1,8 @@
-use libp2p::{PeerId, Swarm};
+use libp2p::PeerId;
 use tracing::{info, warn};
 
 use crate::{
-    behaviour::{FrostBehaviour, GossipMessage},
+    behaviour::{GossipMessage},
     state::AppState,
 };
 
