@@ -9,7 +9,7 @@ pub fn handle(
     state: &mut AppState,
     msg: &GossipMessage,
     topic: &gossipsub::TopicHash,
-    propagation_source: PeerId,
+    sender_peer: PeerId,
     local_peer: PeerId,
 ) {
     let deserialized_session = match serde_json::from_slice::<PublicSessionState>(&msg.payload) {
@@ -37,10 +37,7 @@ pub fn handle(
     };
 
     if local_peer == initiator {
-        let participant_identifier = match curr_session
-            .public
-            .participants_keygen
-            .get(&propagation_source)
+        let participant_identifier = match curr_session.public.participants_keygen.get(&sender_peer)
         {
             Some(v) => v,
             None => {
@@ -52,7 +49,7 @@ pub fn handle(
         curr_session
             .public
             .participants_keysign
-            .insert(propagation_source, *participant_identifier);
+            .insert(sender_peer, *participant_identifier);
 
         if curr_session.public.participants_keysign.len()
             != curr_session.public.participants_keygen.len()
@@ -60,26 +57,26 @@ pub fn handle(
             return;
         }
 
-    let signing_message = match curr_session.public.signing_message.clone() {
-        Some(v) => v,
-        None => {
-            let env_message = std::env::var("SIGN_MESSAGE").ok();
-            let Some(env_message) = env_message else {
-                warn!("gossip sign init skipped: signing message not set (set SIGN_MESSAGE)");
-                return;
-            };
-            let bytes = env_message.into_bytes();
-            curr_session.public.signing_message = Some(bytes.clone());
-            bytes
-        }
-    };
+        let signing_message = match curr_session.public.signing_message.clone() {
+            Some(v) => v,
+            None => {
+                let env_message = std::env::var("SIGN_MESSAGE").ok();
+                let Some(env_message) = env_message else {
+                    warn!("gossip sign init skipped: signing message not set (set SIGN_MESSAGE)");
+                    return;
+                };
+                let bytes = env_message.into_bytes();
+                curr_session.public.signing_message = Some(bytes.clone());
+                bytes
+            }
+        };
 
-    let out = GossipMessage {
-        session_id: msg.session_id,
-        round_kind: RoundKind::SignInit,
-        threshold: msg.threshold,
-        payload: signing_message,
-    };
+        let out = GossipMessage {
+            session_id: msg.session_id,
+            round_kind: RoundKind::SignInit,
+            threshold: msg.threshold,
+            payload: signing_message,
+        };
         let bytes = serde_json::to_vec(&out).expect("encode gossip msg");
         let _ = swarm
             .behaviour_mut()

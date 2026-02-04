@@ -1,17 +1,9 @@
 use libp2p::PeerId;
 use tracing::{info, warn};
 
-use crate::{
-    behaviour::{GossipMessage},
-    state::AppState,
-};
+use crate::{behaviour::GossipMessage, state::AppState};
 
-pub fn handle(
-    state: &mut AppState,
-    msg: &GossipMessage,
-    propagating_source: PeerId,
-    local_peer: PeerId,
-) {
+pub fn handle(state: &mut AppState, msg: &GossipMessage, sender_peer: PeerId, local_peer: PeerId) {
     let curr_session = match state.sessions.get_mut(&msg.session_id) {
         Some(v) => v,
         None => {
@@ -43,7 +35,7 @@ pub fn handle(
     let propagating_source_identifier = match curr_session
         .public
         .participants_keygen
-        .get(&propagating_source)
+        .get(&sender_peer)
     {
         Some(v) => *v,
         None => {

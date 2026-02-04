@@ -9,8 +9,8 @@ pub fn handle(
     state: &mut AppState,
     msg: &GossipMessage,
     topic: &gossipsub::TopicHash,
+    sender_peer: PeerId,
     local_peer: PeerId,
-    propagation_source: PeerId,
 ) {
     let curr_session = match state.sessions.get_mut(&msg.session_id) {
         Some(v) => v,
@@ -27,9 +27,6 @@ pub fn handle(
         }
     };
     if local_peer != initiator {
-        warn!(
-            "gossip sign part2 ignored, only the initiator can collect commitments and build signing package"
-        );
         return;
     }
 
@@ -41,12 +38,8 @@ pub fn handle(
         }
     };
 
-    let propagation_source_identifier = match curr_session
-        .public
-        .participants_keysign
-        .get(&propagation_source)
-    {
-        Some(v) => v,
+    let sender_peer_identifier = match curr_session.public.participants_keysign.get(&sender_peer) {
+        Some(v) => *v,
         None => {
             warn!("gossip sign part2 aborted, participant not found in keysign participants");
             return;
@@ -56,7 +49,7 @@ pub fn handle(
     curr_session
         .public
         .signing_commitments
-        .entry(*propagation_source_identifier)
+        .entry(sender_peer_identifier)
         .or_insert(commitments);
 
     if curr_session.public.signing_commitments.len()

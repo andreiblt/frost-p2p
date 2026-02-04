@@ -18,8 +18,8 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
     match event {
         Event::Message {
             propagation_source,
-            message_id: _message_id,
             message,
+            ..
         } => {
             info!(
                 "gossip msg from {propagation_source} on {:?}, {} bytes",
@@ -31,31 +31,17 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                     "gossip decoded: session_id={}, round={:?}, threshold={:?}",
                     msg.session_id, msg.round_kind, msg.threshold
                 );
+                let sender_peer = message.source.unwrap_or(propagation_source);
                 let local_peer = *swarm.local_peer_id();
                 match msg.round_kind {
                     RoundKind::Init => {
-                        init::handle(
-                            swarm,
-                            state,
-                            &msg,
-                            &message.topic,
-                            propagation_source,
-                            local_peer,
-                        );
+                        init::handle(swarm, state, &msg, &message.topic, sender_peer, local_peer);
                     }
                     RoundKind::Part1 => {
-                        let sender_peer = message.source.unwrap_or(propagation_source);
                         part1::handle(swarm, state, &msg, sender_peer);
                     }
                     RoundKind::Part3 => {
-                        part3::handle(
-                            swarm,
-                            state,
-                            &msg,
-                            &message.topic,
-                            propagation_source,
-                            local_peer,
-                        );
+                        part3::handle(swarm, state, &msg, &message.topic, sender_peer, local_peer);
                     }
                     RoundKind::SignInit => {
                         sign_init::handle(swarm, state, &msg, &message.topic, local_peer);
@@ -66,15 +52,15 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                             state,
                             &msg,
                             &message.topic,
+                            sender_peer,
                             local_peer,
-                            propagation_source,
                         );
                     }
                     RoundKind::SignPart2 => {
                         sign_part2::handle(swarm, state, &msg, message.topic, local_peer);
                     }
                     RoundKind::Aggregate => {
-                        aggregate::handle(state, &msg, propagation_source, local_peer);
+                        aggregate::handle(state, &msg, sender_peer, local_peer);
                     }
                     _ => {}
                 }
