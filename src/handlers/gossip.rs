@@ -12,10 +12,13 @@ use libp2p::{
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use crate::behaviour::{
-    FrostBehaviour, FrostReq, GossipMessage, MessageType, PROTOCOL_VERSION, RoundKind,
-};
 use crate::state::{AppState, SessionState};
+use crate::{
+    behaviour::{
+        FrostBehaviour, FrostReq, GossipMessage, MessageType, PROTOCOL_VERSION, RoundKind,
+    },
+    state::PublicSessionState,
+};
 
 fn get_peer_identifier(
     peer_id: &PeerId,
@@ -195,7 +198,9 @@ fn handle_part1(
     );
 
     let (_, max) = msg.threshold;
-    if session.public.round1_pub_pkgs.len() == max as usize && session.private.round2_secret.is_none() {
+    if session.public.round1_pub_pkgs.len() == max as usize
+        && session.private.round2_secret.is_none()
+    {
         let local_identifier = match get_peer_identifier(swarm.local_peer_id(), msg.session_id) {
             Ok(v) => v,
             Err(err) => {
@@ -280,15 +285,22 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                                 return;
                             }
                         };
-                        println!("{}", deserialized_msg.session_id);
-                        let curr_session =
-                            match state.sessions.get_mut(&deserialized_msg.session_id) {
-                                Some(v) => v,
-                                None => {
-                                    warn!("gossip part3 aborted, session not found");
-                                    return;
-                                }
-                            };
+                        let deserialized_session = match serde_json::from_slice::<PublicSessionState>(
+                            &deserialized_msg.payload,
+                        ) {
+                            Ok(v) => v,
+                            Err(err) => {
+                                warn!(%err, "gossip part3 aborted, failed to incoming deserialize session state");
+                                return;
+                            }
+                        };
+                        let curr_session = state
+                            .sessions
+                            .entry(deserialized_msg.session_id)
+                            .or_insert_with(|| SessionState {
+                                public: deserialized_session.clone(),
+                                private: Default::default(),
+                            });
 
                         let initiator = match curr_session.public.initiator {
                             Some(v) => v,
@@ -373,7 +385,11 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                             return;
                         }
 
-                        if !curr_session.public.participants_keysign.contains_key(&local_peer) {
+                        if !curr_session
+                            .public
+                            .participants_keysign
+                            .contains_key(&local_peer)
+                        {
                             warn!(
                                 "gossip sign part1 ignored, current peer not in signing participants"
                             );

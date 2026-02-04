@@ -88,7 +88,8 @@ pub fn handle(
                                         }
                                     };
                                     let round2_pkgs = &session.public.round2_pub_pkgs;
-                                    if let Some(round2_secret_pkg) = &session.private.round2_secret {
+                                    if let Some(round2_secret_pkg) = &session.private.round2_secret
+                                    {
                                         let (secret_pkg, pub_pkg) =
                                             match frost_secp256k1::keys::dkg::part3(
                                                 round2_secret_pkg,
@@ -117,12 +118,21 @@ pub fn handle(
                                             }
                                         }
                                         session.public.public_key_package = Some(pub_pkg);
+                                        let serialized_pub_session = match serde_json::to_string(
+                                            &session.public,
+                                        ) {
+                                            Ok(v) => v,
+                                            Err(err) => {
+                                                warn!(%err, "failed to serialize public session");
+                                                return;
+                                            }
+                                        };
 
                                         let out = GossipMessage {
                                             session_id: request.session_id,
                                             round_kind: RoundKind::Part3,
                                             threshold: session.public.threshold,
-                                            payload: vec![],
+                                            payload: serialized_pub_session.into_bytes(),
                                         };
                                         let bytes =
                                             serde_json::to_vec(&out).expect("encode gossip msg");
