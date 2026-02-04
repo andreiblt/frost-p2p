@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use frost_secp256k1::{Identifier, keys::dkg};
 use libp2p::PeerId;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::registry::PeerRegistry;
@@ -31,7 +31,7 @@ pub struct SessionState {
     pub private: PrivateSessionState,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct PublicSessionState {
     pub initiator: Option<PeerId>,
     pub threshold: (u16, u16),
@@ -42,11 +42,21 @@ pub struct PublicSessionState {
     pub public_key_package: Option<frost_secp256k1::keys::PublicKeyPackage>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct PrivateSessionState {
     pub round1_secret: Option<dkg::round1::SecretPackage>,
     pub round2_secret: Option<dkg::round2::SecretPackage>,
     pub sign_commitments: HashMap<Identifier, frost_secp256k1::round1::SigningNonces>,
+}
+
+impl PrivateSessionState {
+    pub fn new() -> Self {
+        Self {
+            round1_secret: None,
+            round2_secret: None,
+            sign_commitments: HashMap::new(),
+        }
+    }
 }
 
 impl SessionState {
