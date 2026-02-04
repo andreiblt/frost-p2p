@@ -9,7 +9,6 @@ pub fn handle(
     swarm: &mut Swarm<FrostBehaviour>,
     state: &mut AppState,
     msg: &GossipMessage,
-    topic: &libp2p::gossipsub::TopicHash,
     local_peer: PeerId,
 ) {
     let curr_session = match state.sessions.get_mut(&msg.session_id) {
@@ -68,5 +67,4 @@ pub fn handle(
             }
         };
     info!("============PEER SIGNATURE SHARE: {signature_share:?}================");
-    // as participants receive signing package
 }

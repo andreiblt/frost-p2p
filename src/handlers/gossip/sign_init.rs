@@ -4,7 +4,7 @@ use tracing::warn;
 use crate::behaviour::{FrostBehaviour, GossipMessage, RoundKind};
 use crate::state::AppState;
 
-use super::utils::{encode_packages, get_peer_identifier, load_key_package};
+use super::utils::{get_peer_identifier, load_key_package};
 
 pub fn handle(
     swarm: &mut Swarm<FrostBehaviour>,
@@ -67,27 +67,24 @@ pub fn handle(
         .signing_commitments
         .insert(peer_identifier, commitments);
 
-    if curr_session.public.signing_commitments.len()
-        == curr_session.public.participants_keygen.len()
-    {
-        let encoded_commitments = match encode_packages(&curr_session.public.signing_commitments) {
-            Ok(v) => v,
-            Err(err) => {
-                warn!(%err, "gossip sign part1 aborted, failed to encode commitments map");
-                return;
-            }
-        };
-        let out = GossipMessage {
-            session_id: msg.session_id,
-            round_kind: RoundKind::SignPart1,
-            threshold: msg.threshold,
-            payload: encoded_commitments,
-        };
+    let payload = match commitments.serialize() {
+        Ok(v) => v,
+        Err(err) => {
+            warn!(%err, "gossip sign part1 aborted, failed to serialize commitments");
+            return;
+        }
+    };
 
-        let bytes = serde_json::to_vec(&out).expect("encode gossip msg");
-        let _ = swarm
-            .behaviour_mut()
-            .gossipsub
-            .publish(topic.clone(), bytes);
-    }
+    let out = GossipMessage {
+        session_id: msg.session_id,
+        round_kind: RoundKind::SignPart1,
+        threshold: msg.threshold,
+        payload,
+    };
+
+    let bytes = serde_json::to_vec(&out).expect("encode gossip msg");
+    let _ = swarm
+        .behaviour_mut()
+        .gossipsub
+        .publish(topic.clone(), bytes);
 }

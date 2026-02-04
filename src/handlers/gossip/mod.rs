@@ -60,10 +60,17 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                         sign_init::handle(swarm, state, &msg, &message.topic, local_peer);
                     }
                     RoundKind::SignPart1 => {
-                        sign_part1::handle(swarm, state, &msg, &message.topic, local_peer);
+                        sign_part1::handle(
+                            swarm,
+                            state,
+                            &msg,
+                            &message.topic,
+                            local_peer,
+                            propagation_source,
+                        );
                     }
                     RoundKind::SignPart2 => {
-                        sign_part2::handle(swarm, state, &msg, &message.topic, local_peer);
+                        sign_part2::handle(swarm, state, &msg, local_peer);
                     }
                     _ => {}
                 }

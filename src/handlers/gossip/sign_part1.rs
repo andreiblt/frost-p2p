@@ -4,14 +4,13 @@ use tracing::warn;
 use crate::behaviour::{FrostBehaviour, GossipMessage, RoundKind};
 use crate::state::AppState;
 
-use super::utils::decode_commitments;
-
 pub fn handle(
     swarm: &mut Swarm<FrostBehaviour>,
     state: &mut AppState,
     msg: &GossipMessage,
     topic: &gossipsub::TopicHash,
     local_peer: PeerId,
+    propagation_source: PeerId,
 ) {
     let curr_session = match state.sessions.get_mut(&msg.session_id) {
         Some(v) => v,
@@ -33,16 +32,49 @@ pub fn handle(
         );
         return;
     }
-    let commitments_map = match decode_commitments(&msg.payload) {
+
+    let commitments = match frost_secp256k1::round1::SigningCommitments::deserialize(&msg.payload) {
         Ok(v) => v,
         Err(err) => {
-            warn!(%err, "gossip sign part2 aborted, failed to deserialize commitments map");
+            warn!(%err, "gossip sign part2 aborted, failed to deserialize commitments");
             return;
         }
     };
 
+    let propagation_source_identifier = match curr_session
+        .public
+        .participants_keysign
+        .get(&propagation_source)
+    {
+        Some(v) => v,
+        None => {
+            warn!("gossip sign part2 aborted, participant not found in keysign participants");
+            return;
+        }
+    };
+
+    curr_session
+        .public
+        .signing_commitments
+        .entry(*propagation_source_identifier)
+        .or_insert(commitments);
+
+    if curr_session.public.signing_commitments.len()
+        != curr_session.public.participants_keygen.len()
+    {
+        warn!(
+            "gossip sign part2 waiting for more commitments: {}/{} collected",
+            curr_session.public.signing_commitments.len(),
+            curr_session.public.participants_keygen.len()
+        );
+        return;
+    }
+
     // TODO: add message to state
-    let signing_package = frost_secp256k1::SigningPackage::new(commitments_map, b"message");
+    let signing_package = frost_secp256k1::SigningPackage::new(
+        curr_session.public.signing_commitments.clone(),
+        b"message",
+    );
 
     let payload = match signing_package.serialize() {
         Ok(v) => v,
