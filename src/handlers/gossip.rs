@@ -520,6 +520,12 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                             threshold: deserialized_msg.threshold,
                             payload,
                         };
+
+                        let bytes = serde_json::to_vec(&out).expect("encode gossip msg");
+                        let _ = swarm
+                            .behaviour_mut()
+                            .gossipsub
+                            .publish(message.topic, bytes);
                     }
                     RoundKind::SignPart2 => {
                         // as participants receive signing package
