@@ -3,7 +3,7 @@ mod utils;
 
 use libp2p::Swarm;
 use libp2p::request_response;
-use tracing::{info,};
+use tracing::info;
 
 use crate::behaviour::{FrostBehaviour, FrostReq, FrostRes};
 use crate::state::AppState;
@@ -46,9 +46,6 @@ pub fn validate_req(req: &FrostReq) -> (bool, Option<String>) {
     }
     if req.payload.is_empty() {
         return (false, Some("no payload".to_string()));
-    }
-    if req.msg_kind == crate::behaviour::MessageType::Invalid {
-        return (false, Some("invalid msg type".to_string()));
     }
 
     (true, None)

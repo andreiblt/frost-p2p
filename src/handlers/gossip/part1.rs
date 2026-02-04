@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use libp2p::{PeerId, Swarm};
 use tracing::{info, warn};
 
-use crate::behaviour::{FrostBehaviour, FrostReq, GossipMessage, MessageType, PROTOCOL_VERSION};
+use crate::behaviour::{FrostBehaviour, FrostReq, GossipMessage, PROTOCOL_VERSION, RoundKind};
 use crate::state::AppState;
 
 use super::utils::get_peer_identifier;
@@ -33,7 +33,7 @@ fn send_round2_packages(
                     message_id: format!("r2-{}", session_id),
                     protocol_v: PROTOCOL_VERSION.to_string(),
                     session_id,
-                    msg_kind: MessageType::Round2,
+                    msg_kind: RoundKind::KeygenShare,
                     payload,
                 };
 
@@ -129,16 +129,14 @@ pub fn handle(
                 return;
             }
         };
-        let (round2_secret, round2_pkgs) = match frost_secp256k1::keys::dkg::part2(
-            round1_secret,
-            &round1_others,
-        ) {
-            Ok(v) => v,
-            Err(err) => {
-                warn!(%err, "part2 aborted, dkg part2 failed");
-                return;
-            }
-        };
+        let (round2_secret, round2_pkgs) =
+            match frost_secp256k1::keys::dkg::part2(round1_secret, &round1_others) {
+                Ok(v) => v,
+                Err(err) => {
+                    warn!(%err, "part2 aborted, dkg part2 failed");
+                    return;
+                }
+            };
         session.private.round2_secret = Some(round2_secret);
         info!("gossip part2 trigger: session_id={}", msg.session_id);
         send_round2_packages(swarm, msg.session_id, session, &round2_pkgs);

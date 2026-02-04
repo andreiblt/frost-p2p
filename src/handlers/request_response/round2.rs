@@ -1,7 +1,7 @@
-use libp2p::{gossipsub, PeerId, Swarm};
+use libp2p::{PeerId, Swarm, gossipsub};
 use tracing::{info, warn};
 
-use crate::behaviour::{FrostBehaviour, FrostReq, FrostRes, GossipMessage, MessageType, RoundKind};
+use crate::behaviour::{FrostBehaviour, FrostReq, FrostRes, GossipMessage, RoundKind};
 use crate::state::AppState;
 
 use super::utils::save_key_package;
@@ -17,10 +17,9 @@ pub fn handle_request(
     let mut ok = true;
     let mut reason = None;
 
-    if request.msg_kind == MessageType::Round2 {
+    if request.msg_kind == RoundKind::KeygenShare {
         info!("got req with type: Round2");
-        let pkg =
-            frost_secp256k1::keys::dkg::round2::Package::deserialize(&request.payload);
+        let pkg = frost_secp256k1::keys::dkg::round2::Package::deserialize(&request.payload);
 
         match pkg {
             Ok(pkg) => {
@@ -83,25 +82,24 @@ pub fn handle_request(
                         };
                         let round2_pkgs = &session.public.round2_pub_pkgs;
                         if let Some(round2_secret_pkg) = &session.private.round2_secret {
-                            let (secret_pkg, pub_pkg) =
-                                match frost_secp256k1::keys::dkg::part3(
-                                    round2_secret_pkg,
-                                    &round1_pkgs,
-                                    round2_pkgs,
-                                ) {
-                                    Ok(v) => {
-                                        info!("part3 finished");
-                                        v
-                                    }
-                                    Err(err) => {
-                                        warn!(%err, "part1 aborted, dkg part1 failed");
-                                        return FrostRes {
-                                            message_id: request.message_id.clone(),
-                                            ok: false,
-                                            reason: Some("dkg part1 failed".to_string()),
-                                        };
-                                    }
-                                };
+                            let (secret_pkg, pub_pkg) = match frost_secp256k1::keys::dkg::part3(
+                                round2_secret_pkg,
+                                &round1_pkgs,
+                                round2_pkgs,
+                            ) {
+                                Ok(v) => {
+                                    info!("part3 finished");
+                                    v
+                                }
+                                Err(err) => {
+                                    warn!(%err, "part1 aborted, dkg part1 failed");
+                                    return FrostRes {
+                                        message_id: request.message_id.clone(),
+                                        ok: false,
+                                        reason: Some("dkg part1 failed".to_string()),
+                                    };
+                                }
+                            };
                             match save_key_package(
                                 request.session_id,
                                 swarm.local_peer_id(),
@@ -115,22 +113,24 @@ pub fn handle_request(
                                 }
                             }
                             session.public.public_key_package = Some(pub_pkg);
-                            let serialized_pub_session = match serde_json::to_string(&session.public)
-                            {
-                                Ok(v) => v,
-                                Err(err) => {
-                                    warn!(%err, "failed to serialize public session");
-                                    return FrostRes {
-                                        message_id: request.message_id.clone(),
-                                        ok: false,
-                                        reason: Some("serialize public session failed".to_string()),
-                                    };
-                                }
-                            };
+                            let serialized_pub_session =
+                                match serde_json::to_string(&session.public) {
+                                    Ok(v) => v,
+                                    Err(err) => {
+                                        warn!(%err, "failed to serialize public session");
+                                        return FrostRes {
+                                            message_id: request.message_id.clone(),
+                                            ok: false,
+                                            reason: Some(
+                                                "serialize public session failed".to_string(),
+                                            ),
+                                        };
+                                    }
+                                };
 
                             let out = GossipMessage {
                                 session_id: request.session_id,
-                                round_kind: RoundKind::Part3,
+                                round_kind: RoundKind::KeygenFinalize,
                                 threshold: session.public.threshold,
                                 payload: serialized_pub_session.into_bytes(),
                             };
@@ -138,10 +138,8 @@ pub fn handle_request(
 
                             let frost_topic = gossipsub::IdentTopic::new(FROST_TOPIC);
 
-                            let publish_res = swarm
-                                .behaviour_mut()
-                                .gossipsub
-                                .publish(frost_topic, bytes);
+                            let publish_res =
+                                swarm.behaviour_mut().gossipsub.publish(frost_topic, bytes);
 
                             info!(
                                 "gossip part3 broadcast: session_id={}, ok={}",

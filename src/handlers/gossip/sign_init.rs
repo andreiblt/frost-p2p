@@ -87,7 +87,7 @@ pub fn handle(
 
     let out = GossipMessage {
         session_id: msg.session_id,
-        round_kind: RoundKind::SignPart1,
+        round_kind: RoundKind::SignCommitments,
         threshold: msg.threshold,
         payload,
     };

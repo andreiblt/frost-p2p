@@ -34,19 +34,19 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                 let sender_peer = message.source.unwrap_or(propagation_source);
                 let local_peer = *swarm.local_peer_id();
                 match msg.round_kind {
-                    RoundKind::Init => {
+                    RoundKind::KeygenInit => {
                         init::handle(swarm, state, &msg, &message.topic, sender_peer, local_peer);
                     }
-                    RoundKind::Part1 => {
+                    RoundKind::KeygenCommit => {
                         part1::handle(swarm, state, &msg, sender_peer);
                     }
-                    RoundKind::Part3 => {
+                    RoundKind::KeygenFinalize => {
                         part3::handle(swarm, state, &msg, &message.topic, sender_peer, local_peer);
                     }
                     RoundKind::SignInit => {
                         sign_init::handle(swarm, state, &msg, &message.topic, local_peer);
                     }
-                    RoundKind::SignPart1 => {
+                    RoundKind::SignCommitments => {
                         sign_part1::handle(
                             swarm,
                             state,
@@ -56,13 +56,15 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                             local_peer,
                         );
                     }
-                    RoundKind::SignPart2 => {
+                    RoundKind::SignShares => {
                         sign_part2::handle(swarm, state, &msg, message.topic, local_peer);
                     }
-                    RoundKind::Aggregate => {
+                    RoundKind::SignAggregate => {
                         aggregate::handle(state, &msg, sender_peer, local_peer);
                     }
-                    _ => {}
+                    _ => {
+                        warn!("gossip handle aborted: unsupported round kind");
+                    }
                 }
             } else {
                 warn!("gossip decode failed: invalid message payload");

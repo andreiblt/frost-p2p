@@ -66,7 +66,7 @@ pub fn handle(
         .insert(current_peer_identifier, pub_pkg);
     let out = GossipMessage {
         session_id: msg.session_id,
-        round_kind: RoundKind::Part1,
+        round_kind: RoundKind::KeygenCommit,
         threshold: (min, max),
         payload,
     };

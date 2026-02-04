@@ -18,23 +18,9 @@ pub struct FrostReq {
     pub message_id: String,
     pub protocol_v: String,
     pub session_id: Uuid,
-    pub msg_kind: MessageType,
+    pub msg_kind: RoundKind,
     // pub sender_peer_id: PeerId, Not serializable
     pub payload: Vec<u8>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub enum MessageType {
-    Invite,
-    Round1,
-    Round2,
-    Close,
-    Invalid,
-
-    SignInit,
-    SignPart1,
-    SignPart2,
-    SignAggregate,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -65,14 +51,15 @@ pub struct GossipMessage {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum RoundKind {
-    Init,
-    Part1,
-    Part2,
-    Part3,
+    KeygenInvite,
+    KeygenInit,
+    KeygenCommit,
+    KeygenShare,
+    KeygenFinalize,
     SignInit,
-    SignPart1,
-    SignPart2,
-    Aggregate,
+    SignCommitments,
+    SignShares,
+    SignAggregate,
 }
 
 // Maybe use identify as Box

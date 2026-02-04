@@ -68,7 +68,7 @@ async fn part1_happy_path() {
 
     let init = GossipMessage {
         session_id,
-        round_kind: RoundKind::Init,
+        round_kind: RoundKind::KeygenInit,
         threshold: (3, 5),
         payload: Vec::new(),
     };
@@ -88,7 +88,7 @@ async fn part1_happy_path() {
         let payload = pkg.serialize().expect("serialize");
         let msg = GossipMessage {
             session_id,
-            round_kind: RoundKind::Part1,
+            round_kind: RoundKind::KeygenCommit,
             threshold: (3, 5),
             payload,
         };
@@ -120,7 +120,7 @@ async fn part1_no_other_peers() {
 
     let init = GossipMessage {
         session_id,
-        round_kind: RoundKind::Init,
+        round_kind: RoundKind::KeygenInit,
         threshold: (3, 5),
         payload: Vec::new(),
     };
@@ -151,7 +151,7 @@ async fn part1_not_enough_peers() {
 
     let init = GossipMessage {
         session_id,
-        round_kind: RoundKind::Init,
+        round_kind: RoundKind::KeygenInit,
         threshold: (3, 5),
         payload: Vec::new(),
     };
@@ -170,7 +170,7 @@ async fn part1_not_enough_peers() {
     let payload = pkg.serialize().expect("serialize");
     let msg = GossipMessage {
         session_id,
-        round_kind: RoundKind::Part1,
+        round_kind: RoundKind::KeygenCommit,
         threshold: (3, 5),
         payload,
     };
@@ -194,7 +194,7 @@ async fn part1_corrupted_payload() {
 
     let init = GossipMessage {
         session_id,
-        round_kind: RoundKind::Init,
+        round_kind: RoundKind::KeygenInit,
         threshold: (3, 5),
         payload: Vec::new(),
     };
@@ -208,7 +208,7 @@ async fn part1_corrupted_payload() {
     let peer = Keypair::generate_ed25519().public().to_peer_id();
     let msg = GossipMessage {
         session_id,
-        round_kind: RoundKind::Part1,
+        round_kind: RoundKind::KeygenCommit,
         threshold: (3, 5),
         payload: vec![1, 2, 3, 4, 5],
     };

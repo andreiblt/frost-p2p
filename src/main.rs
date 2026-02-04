@@ -113,7 +113,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     let session_id = Uuid::new_v4();
                     let msg = GossipMessage {
                         session_id,
-                        round_kind: RoundKind::Init,
+                        round_kind: RoundKind::KeygenInit,
                         threshold,
                         payload: Vec::new(),
                     };
