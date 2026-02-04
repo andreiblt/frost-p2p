@@ -1,5 +1,5 @@
 use libp2p::{PeerId, Swarm, gossipsub};
-use tracing::{warn};
+use tracing::warn;
 
 use crate::behaviour::{FrostBehaviour, GossipMessage, RoundKind};
 use crate::state::{AppState, PublicSessionState, SessionState};
@@ -36,42 +36,40 @@ pub fn handle(
         }
     };
 
-    if local_peer != initiator {
-        warn!("gossip part3 ignored, not the initiator");
-        return;
-    }
+    if local_peer == initiator {
+        let participant_identifier = match curr_session
+            .public
+            .participants_keygen
+            .get(&propagation_source)
+        {
+            Some(v) => v,
+            None => {
+                warn!("gossip part3 aborted, participant not found in keygen participants");
+                return;
+            }
+        };
 
-    let participant_identifier = match curr_session
-        .public
-        .participants_keygen
-        .get(&propagation_source)
-    {
-        Some(v) => v,
-        None => {
-            warn!("gossip part3 aborted, participant not found in keygen participants");
+        curr_session
+            .public
+            .participants_keysign
+            .insert(propagation_source, *participant_identifier);
+
+        if curr_session.public.participants_keysign.len()
+            != curr_session.public.participants_keygen.len()
+        {
             return;
         }
-    };
 
-    curr_session
-        .public
-        .participants_keysign
-        .insert(propagation_source, *participant_identifier);
-
-    if curr_session.public.participants_keysign.len() != curr_session.public.participants_keygen.len()
-    {
-        return;
+        let out = GossipMessage {
+            session_id: msg.session_id,
+            round_kind: RoundKind::SignInit,
+            threshold: msg.threshold,
+            payload: vec![],
+        };
+        let bytes = serde_json::to_vec(&out).expect("encode gossip msg");
+        let _ = swarm
+            .behaviour_mut()
+            .gossipsub
+            .publish(topic.clone(), bytes);
     }
-
-    let out = GossipMessage {
-        session_id: msg.session_id,
-        round_kind: RoundKind::SignInit,
-        threshold: msg.threshold,
-        payload: vec![],
-    };
-    let bytes = serde_json::to_vec(&out).expect("encode gossip msg");
-    let _ = swarm
-        .behaviour_mut()
-        .gossipsub
-        .publish(topic.clone(), bytes);
 }
