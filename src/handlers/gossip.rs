@@ -127,6 +127,7 @@ fn handle_init(
         .participants_keygen
         .entry(peer_id)
         .or_insert(current_peer_identifier);
+    println!("inserted {}", peer_id);
     session.private.round1_secret = Some(secret_pkg);
 
     let payload = pub_pkg.serialize().expect("serialize round 1 pkg");
@@ -315,7 +316,7 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                             return;
                         }
 
-                        let participants_keysign = match curr_session
+                        let participant_identifier = match curr_session
                             .public
                             .participants_keygen
                             .get(&propagation_source)
@@ -332,7 +333,7 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                         curr_session
                             .public
                             .participants_keysign
-                            .insert(propagation_source, *participants_keysign);
+                            .insert(propagation_source, *participant_identifier);
 
                         if curr_session.public.participants_keysign.len()
                             != curr_session.public.participants_keygen.len()
@@ -353,6 +354,7 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                             .publish(message.topic, bytes);
                     }
                     RoundKind::SignInit => {
+                        info!("gossip sign init received");
                         let local_peer = *swarm.local_peer_id();
                         let deserialized_msg = match serde_json::from_slice::<GossipMessage>(
                             &message.data,
@@ -387,7 +389,7 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
 
                         if !curr_session
                             .public
-                            .participants_keysign
+                            .participants_keygen
                             .contains_key(&local_peer)
                         {
                             warn!(
@@ -408,6 +410,10 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                         let (nonces, commitments) = frost_secp256k1::round1::commit(
                             signing_package.signing_share(),
                             &mut OsRng,
+                        );
+                        info!(
+                            "gossip sign part1 committed: session_id={}",
+                            deserialized_msg.session_id
                         );
                         let peer_identifier = match get_peer_identifier(
                             &peer_id,
