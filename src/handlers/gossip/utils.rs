@@ -31,29 +31,3 @@ pub fn load_key_package(
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
     Ok(key)
 }
-
-pub fn encode_packages(
-    map: &BTreeMap<Identifier, frost_secp256k1::round1::SigningCommitments>,
-) -> Result<Vec<u8>, serde_json::Error> {
-    let list: Vec<(Vec<u8>, Vec<u8>)> = map
-        .iter()
-        .map(|(id, c)| (id.serialize(), c.serialize().unwrap()))
-        .collect();
-    serde_json::to_vec(&list)
-}
-
-pub fn decode_commitments(
-    bytes: &[u8],
-) -> Result<
-    BTreeMap<Identifier, frost_secp256k1::round1::SigningCommitments>,
-    Box<dyn std::error::Error>,
-> {
-    let list: Vec<(Vec<u8>, Vec<u8>)> = serde_json::from_slice(bytes)?;
-    let mut map = BTreeMap::new();
-    for (id_bytes, c_bytes) in list {
-        let id = Identifier::deserialize(&id_bytes)?;
-        let c = frost_secp256k1::round1::SigningCommitments::deserialize(&c_bytes)?;
-        map.insert(id, c);
-    }
-    Ok(map)
-}
