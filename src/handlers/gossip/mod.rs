@@ -6,8 +6,8 @@ mod sign_part1;
 mod sign_part2;
 mod utils;
 
-use libp2p::gossipsub::{self, Event};
 use libp2p::Swarm;
+use libp2p::gossipsub::{self, Event};
 use tracing::{info, warn};
 
 use crate::behaviour::{FrostBehaviour, GossipMessage, RoundKind};
@@ -33,7 +33,14 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                 let local_peer = *swarm.local_peer_id();
                 match msg.round_kind {
                     RoundKind::Init => {
-                        init::handle(swarm, state, &msg, &message.topic, propagation_source, local_peer);
+                        init::handle(
+                            swarm,
+                            state,
+                            &msg,
+                            &message.topic,
+                            propagation_source,
+                            local_peer,
+                        );
                     }
                     RoundKind::Part1 => {
                         let sender_peer = message.source.unwrap_or(propagation_source);
@@ -56,7 +63,7 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                         sign_part1::handle(swarm, state, &msg, &message.topic, local_peer);
                     }
                     RoundKind::SignPart2 => {
-                        sign_part2::handle(swarm, state, &msg);
+                        sign_part2::handle(swarm, state, &msg, &message.topic, local_peer);
                     }
                     _ => {}
                 }

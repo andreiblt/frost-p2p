@@ -4,7 +4,7 @@ use tracing::warn;
 use crate::behaviour::{FrostBehaviour, GossipMessage, RoundKind};
 use crate::state::AppState;
 
-use super::utils::{encode_commitments, get_peer_identifier, load_key_package};
+use super::utils::{encode_packages, get_peer_identifier, load_key_package};
 
 pub fn handle(
     swarm: &mut Swarm<FrostBehaviour>,
@@ -47,8 +47,10 @@ pub fn handle(
             return;
         }
     };
-    let (nonces, commitments) =
-        frost_secp256k1::round1::commit(signing_package.signing_share(), &mut frost_secp256k1::rand_core::OsRng);
+    let (nonces, commitments) = frost_secp256k1::round1::commit(
+        signing_package.signing_share(),
+        &mut frost_secp256k1::rand_core::OsRng,
+    );
     let peer_identifier = match get_peer_identifier(&local_peer, msg.session_id) {
         Ok(v) => v,
         Err(err) => {
@@ -65,10 +67,10 @@ pub fn handle(
         .signing_commitments
         .insert(peer_identifier, commitments);
 
-    if curr_session.public.signing_commitments.len() == curr_session.public.participants_keygen.len()
+    if curr_session.public.signing_commitments.len()
+        == curr_session.public.participants_keygen.len()
     {
-        let encoded_commitments = match encode_commitments(&curr_session.public.signing_commitments)
-        {
+        let encoded_commitments = match encode_packages(&curr_session.public.signing_commitments) {
             Ok(v) => v,
             Err(err) => {
                 warn!(%err, "gossip sign part1 aborted, failed to encode commitments map");

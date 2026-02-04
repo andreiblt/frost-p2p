@@ -32,7 +32,7 @@ pub fn load_key_package(
     Ok(key)
 }
 
-pub fn encode_commitments(
+pub fn encode_packages(
     map: &BTreeMap<Identifier, frost_secp256k1::round1::SigningCommitments>,
 ) -> Result<Vec<u8>, serde_json::Error> {
     let list: Vec<(Vec<u8>, Vec<u8>)> = map

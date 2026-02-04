@@ -1,8 +1,72 @@
-use libp2p::Swarm;
+use libp2p::{PeerId, Swarm};
+use tracing::{info, warn};
 
 use crate::behaviour::{FrostBehaviour, GossipMessage};
+use crate::handlers::gossip::utils::load_key_package;
 use crate::state::AppState;
 
-pub fn handle(_swarm: &mut Swarm<FrostBehaviour>, _state: &mut AppState, _msg: &GossipMessage) {
+pub fn handle(
+    swarm: &mut Swarm<FrostBehaviour>,
+    state: &mut AppState,
+    msg: &GossipMessage,
+    topic: &libp2p::gossipsub::TopicHash,
+    local_peer: PeerId,
+) {
+    let curr_session = match state.sessions.get_mut(&msg.session_id) {
+        Some(v) => v,
+        None => {
+            warn!("gossip sign part1 aborted, session not found");
+            return;
+        }
+    };
+    let initiator = match curr_session.public.initiator {
+        Some(v) => v,
+        None => {
+            warn!("gossip sign part1 aborted, initiator not set");
+            return;
+        }
+    };
+    if local_peer == initiator {
+        warn!("gossip sign part2 ignored, only participants can produce signing share");
+        return;
+    }
+    let key_package = match load_key_package(msg.session_id, &local_peer) {
+        Ok(v) => v,
+        Err(err) => {
+            warn!(%err, "gossip sign part2 aborted, failed to load key package");
+            return;
+        }
+    };
+    let peer_identifier = match curr_session.public.participants_keygen.get(&local_peer) {
+        Some(v) => v,
+        None => {
+            warn!("gossip sign part2 aborted, peer identifier not found for participant");
+            return;
+        }
+    };
+    let signing_nonces = match curr_session.private.sign_nonces.get(peer_identifier) {
+        Some(v) => v,
+        None => {
+            warn!("gossip sign part2 aborted, signing nonces not found for participant");
+            return;
+        }
+    };
+    let signing_package = match frost_secp256k1::SigningPackage::deserialize(&msg.payload) {
+        Ok(v) => v,
+        Err(err) => {
+            warn!(%err, "gossip sign part2 aborted, failed to deserialize signing package");
+            return;
+        }
+    };
+
+    let signature_share =
+        match frost_secp256k1::round2::sign(&signing_package, signing_nonces, &key_package) {
+            Ok(v) => v,
+            Err(err) => {
+                warn!(%err, "gossip sign part2 aborted, failed to produce signature share");
+                return;
+            }
+        };
+    info!("============PEER SIGNATURE SHARE: {signature_share:?}================");
     // as participants receive signing package
 }

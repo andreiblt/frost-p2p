@@ -38,6 +38,26 @@
   - [x] msg_kind (invite / round1 / round2 / close / etc.)
   - [x] sender_peer_id (optional)
   - [x] payload bytes
+  
+### Signing
+Init:
+  After the 3rd found finishes, the will receive a notifications that the keygen step was completed. Each participant will gossip that they are ready to proceed to sign. The coordinator propagates another gossip message that specifies which participants will sign. Each participant from the keygen phase will subscribe to this topic.
+-> Round3 
+-> Gossip keygen completion and ready to sign 
+-> Coordinator gossips `InitSign` + participants list
+Round1:
+  Listening on the `InitSign` message, each participant will verify it it was included (peer IDs will be stored in the payload of the gossip message). If included, the participant will commit to the first round. After that each participant will send their Round1 `SigningCommitments` to the coordinator via request/response.
+-> Verify inclusion 
+-> Commit to Round1 
+-> Send Round1 `SigningCommitments` to coordinator
+Round2
+  Coordinator collects all the `SigninCommitments`. Using the message to sign and the commitments, the coordinator computes `SigningPackage::new(commitments_map, message);`. If the message is confidential send via req/res otherwise via gossip.
+-> Collect all Round1 SigningCommitments 
+-> Compute SigningPackage 
+-> Check if private and send via req/res or gossip to all participants 
+-> Each participants computes their signature share and sends back to coordinator via req/res 
+-> Coordinator collects all signature shares and aggregates final signature.
+
 
 - [ ] Make P2pComms match existing “send/receive” API shape
   - [ ] If polling-style receive is expected, keep a local queue and expose a polling facade (drive from swarm events)
