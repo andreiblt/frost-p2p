@@ -7,7 +7,6 @@ use crate::{
 };
 
 pub fn handle(
-    swarm: &mut Swarm<FrostBehaviour>,
     state: &mut AppState,
     msg: &GossipMessage,
     propagating_source: PeerId,

@@ -74,7 +74,7 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                         sign_part2::handle(swarm, state, &msg, message.topic, local_peer);
                     }
                     RoundKind::Aggregate => {
-                        aggregate::handle(swarm, state, &msg, propagation_source, local_peer);
+                        aggregate::handle(state, &msg, propagation_source, local_peer);
                     }
                     _ => {}
                 }
