@@ -58,6 +58,9 @@ pub fn handle(
             return;
         }
     };
+    if signing_package.signing_commitment(peer_identifier).is_none() {
+        return;
+    }
 
     let signature_share =
         match frost_secp256k1::round2::sign(&signing_package, signing_nonces, &key_package) {

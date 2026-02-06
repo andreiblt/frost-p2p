@@ -30,6 +30,11 @@ pub fn handle(
         return;
     }
 
+    let threshold = curr_session.public.threshold.0 as usize;
+    if curr_session.public.signing_commitments.len() >= threshold {
+        return;
+    }
+
     let commitments = match frost_secp256k1::round1::SigningCommitments::deserialize(&msg.payload) {
         Ok(v) => v,
         Err(err) => {
@@ -52,13 +57,11 @@ pub fn handle(
         .entry(sender_peer_identifier)
         .or_insert(commitments);
 
-    if curr_session.public.signing_commitments.len()
-        != curr_session.public.participants_keygen.len()
-    {
+    if curr_session.public.signing_commitments.len() < threshold {
         warn!(
             "gossip sign part2 waiting for more commitments: {}/{} collected",
             curr_session.public.signing_commitments.len(),
-            curr_session.public.participants_keygen.len()
+            threshold
         );
         return;
     }

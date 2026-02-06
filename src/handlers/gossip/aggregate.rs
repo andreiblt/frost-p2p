@@ -52,7 +52,8 @@ pub fn handle(state: &mut AppState, msg: &GossipMessage, sender_peer: PeerId, lo
         .entry(propagating_source_identifier)
         .or_insert(signing_share);
 
-    if curr_session.public.signing_shares.len() != curr_session.public.participants_keysign.len() {
+    let needed = curr_session.public.signing_commitments.len();
+    if curr_session.public.signing_shares.len() != needed {
         return;
     }
 

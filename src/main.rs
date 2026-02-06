@@ -83,7 +83,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     swarm.behaviour_mut().gossipsub.subscribe(&topic)?;
     swarm.listen_on(LISTEN_ADDR.parse()?)?;
 
-    let threshold = (2u16, 2u16);
+    let threshold = (2u16, 3u16);
 
     let trigger_init = std::env::var("TRIGGER_INIT").ok().as_deref() == Some("1");
     let min_gossip_peers: usize = threshold.1 as usize;
