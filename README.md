@@ -36,10 +36,11 @@ Recent hardening implemented:
   * explicit `KeygenInit` payload with initiator + participant allowlist.
   * strict `KeygenFinalize` checks: sender must already be a known participant, participant map/identifiers must match local state, and unknown sessions are rejected.
   * Round 2 request/response sender validation to reject non-participants and identifier mismatches.
-- Enforced participant allowlist in `KeygenCommit`; unknown senders and identifier mismatches are rejected.
+- Enforced 
+  * participant allowlist in `KeygenCommit`; unknown senders and identifier mismatches are rejected.
+  * `SignInit` authorization: only the session initiator can trigger signing.
+  * `SignShares` authorization: only the initiator can send the signing package.
 - Replaced full-session `KeygenFinalize` broadcast with a minimal finalize payload.
-- Enforced `SignInit` authorization: only the session initiator can trigger signing.
-- Enforced `SignShares` authorization: only the initiator can send the signing package.
 - Bound signing to the approved message by rejecting `SigningPackage` messages that do not match stored `signing_message`.
 - Made signing nonces single-use by consuming them immediately after successful share generation.
 - Made duplicate `SignInit` idempotent for participants by reusing existing commitments instead of regenerating nonces.
