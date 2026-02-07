@@ -1,10 +1,10 @@
 mod aggregate;
-mod init;
-mod part1;
-mod part3;
-mod sign_init;
-mod sign_part1;
-mod sign_part2;
+mod keygen_commit;
+mod keygen_finalize;
+mod keygen_init;
+mod keysign_commit;
+mod keysign_init;
+mod keysign_share;
 mod utils;
 
 use libp2p::Swarm;
@@ -35,16 +35,30 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                 let local_peer = *swarm.local_peer_id();
                 match msg.round_kind {
                     RoundKind::KeygenInit => {
-                        init::handle(swarm, state, &msg, &message.topic, sender_peer, local_peer);
+                        keygen_init::handle(
+                            swarm,
+                            state,
+                            &msg,
+                            &message.topic,
+                            sender_peer,
+                            local_peer,
+                        );
                     }
                     RoundKind::KeygenCommit => {
-                        part1::handle(swarm, state, &msg, sender_peer);
+                        keygen_commit::handle(swarm, state, &msg, sender_peer);
                     }
                     RoundKind::KeygenFinalize => {
-                        part3::handle(swarm, state, &msg, &message.topic, sender_peer, local_peer);
+                        keygen_finalize::handle(
+                            swarm,
+                            state,
+                            &msg,
+                            &message.topic,
+                            sender_peer,
+                            local_peer,
+                        );
                     }
                     RoundKind::SignInit => {
-                        sign_init::handle(
+                        keysign_init::handle(
                             swarm,
                             state,
                             &msg,
@@ -54,7 +68,7 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                         );
                     }
                     RoundKind::SignCommitments => {
-                        sign_part1::handle(
+                        keysign_commit::handle(
                             swarm,
                             state,
                             &msg,
@@ -64,7 +78,7 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                         );
                     }
                     RoundKind::SignShares => {
-                        sign_part2::handle(
+                        keysign_share::handle(
                             swarm,
                             state,
                             &msg,
