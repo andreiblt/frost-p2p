@@ -10,6 +10,7 @@ pub fn handle(
     state: &mut AppState,
     msg: &GossipMessage,
     topic: gossipsub::TopicHash,
+    sender_peer: PeerId,
     local_peer: PeerId,
 ) {
     let curr_session = match state.sessions.get_mut(&msg.session_id) {
@@ -26,10 +27,21 @@ pub fn handle(
             return;
         }
     };
+    if sender_peer != initiator {
+        warn!("gossip sign part2 ignored, SignShares sender is not initiator");
+        return;
+    }
     if local_peer == initiator {
         warn!("gossip sign part2 ignored, only participants can produce signing share");
         return;
     }
+    let signing_message = match &curr_session.public.signing_message {
+        Some(v) => v,
+        None => {
+            warn!("gossip sign part2 aborted, signing message not set");
+            return;
+        }
+    };
     let key_package = match load_key_package(msg.session_id, &local_peer) {
         Ok(v) => v,
         Err(err) => {
@@ -58,6 +70,10 @@ pub fn handle(
             return;
         }
     };
+    if signing_package.message().as_slice() != signing_message.as_slice() {
+        warn!("gossip sign part2 aborted, signing package message mismatch");
+        return;
+    }
     if signing_package.signing_commitment(peer_identifier).is_none() {
         return;
     }

@@ -11,6 +11,7 @@ pub fn handle(
     state: &mut AppState,
     msg: &GossipMessage,
     topic: &gossipsub::TopicHash,
+    sender_peer: PeerId,
     local_peer: PeerId,
 ) {
     let curr_session = match state.sessions.get_mut(&msg.session_id) {
@@ -27,6 +28,10 @@ pub fn handle(
             return;
         }
     };
+    if sender_peer != initiator {
+        warn!("gossip sign part1 ignored, SignInit sender is not initiator");
+        return;
+    }
     if local_peer == initiator {
         warn!("gossip sign part1 ignored, the initiator doesn't participate in signing");
         return;

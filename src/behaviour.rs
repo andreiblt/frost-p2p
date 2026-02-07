@@ -127,6 +127,12 @@ impl FrostBehaviour {
             let mut hasher = Sha256::new();
             hasher.update(&message.data);
             hasher.update(message.topic.to_string());
+            if let Some(source) = &message.source {
+                hasher.update(source.to_bytes());
+            }
+            if let Some(sequence_number) = message.sequence_number {
+                hasher.update(sequence_number.to_be_bytes());
+            }
             let digest = hasher.finalize();
             gossipsub::MessageId::from(digest.to_vec())
         };

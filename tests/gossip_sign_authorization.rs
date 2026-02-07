@@ -1,0 +1,216 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::io;
+use std::sync::{Arc, Mutex};
+
+use frost::behaviour::{FrostBehaviour, GossipMessage, RoundKind};
+use frost::handlers::handle_gossip;
+use frost::state::{AppState, SessionState};
+use libp2p::gossipsub;
+use libp2p::{PeerId, Swarm, SwarmBuilder, identity::Keypair, noise, tcp, yamux};
+use tracing::Level;
+use tracing_subscriber::fmt::MakeWriter;
+use uuid::Uuid;
+
+fn build_swarm() -> Swarm<FrostBehaviour> {
+    let key = Keypair::generate_ed25519();
+    let behaviour = FrostBehaviour::new(&key).expect("behaviour");
+    SwarmBuilder::with_existing_identity(key)
+        .with_tokio()
+        .with_tcp(
+            tcp::Config::default(),
+            noise::Config::new,
+            yamux::Config::default,
+        )
+        .expect("transport")
+        .with_behaviour(|_| behaviour)
+        .expect("behaviour")
+        .build()
+}
+
+fn gossip_event(
+    source: PeerId,
+    topic: &gossipsub::IdentTopic,
+    msg: &GossipMessage,
+    seq: u64,
+) -> gossipsub::Event {
+    let data = serde_json::to_vec(msg).expect("encode gossip msg");
+    let message = gossipsub::Message {
+        source: Some(source),
+        data,
+        sequence_number: Some(seq),
+        topic: topic.hash(),
+    };
+    gossipsub::Event::Message {
+        propagation_source: source,
+        message_id: gossipsub::MessageId::from(seq.to_be_bytes().to_vec()),
+        message,
+    }
+}
+
+fn derive_identifier(peer_id: &PeerId, session_id: Uuid) -> frost_secp256k1::Identifier {
+    frost_secp256k1::Identifier::derive(
+        [
+            b"frost-id",
+            session_id.to_string().as_bytes(),
+            peer_id.to_bytes().as_ref(),
+        ]
+        .concat()
+        .as_slice(),
+    )
+    .expect("identifier")
+}
+
+#[derive(Clone, Default)]
+struct SharedBuffer(Arc<Mutex<Vec<u8>>>);
+
+impl SharedBuffer {
+    fn contents(&self) -> String {
+        let bytes = self.0.lock().expect("lock").clone();
+        String::from_utf8(bytes).expect("utf8")
+    }
+}
+
+struct SharedBufferWriter(Arc<Mutex<Vec<u8>>>);
+
+impl io::Write for SharedBufferWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.lock().expect("lock").extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> MakeWriter<'a> for SharedBuffer {
+    type Writer = SharedBufferWriter;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        SharedBufferWriter(self.0.clone())
+    }
+}
+
+#[tokio::test]
+async fn sign_init_rejects_non_initiator_sender() {
+    let mut swarm = build_swarm();
+    let mut state = AppState::new();
+    let session_id = Uuid::new_v4();
+    let topic = gossipsub::IdentTopic::new("frost/dkg-sign");
+    let local_peer = *swarm.local_peer_id();
+    let initiator = PeerId::random();
+    let attacker = PeerId::random();
+
+    let mut session = SessionState::new((2, 3));
+    session.public.initiator = Some(initiator);
+    session
+        .public
+        .participants_keygen
+        .insert(local_peer, derive_identifier(&local_peer, session_id));
+    state.sessions.insert(session_id, session);
+
+    let logs = SharedBuffer::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(Level::WARN)
+        .with_writer(logs.clone())
+        .with_ansi(false)
+        .without_time()
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let msg = GossipMessage {
+        session_id,
+        round_kind: RoundKind::SignInit,
+        threshold: (2, 3),
+        payload: b"malicious".to_vec(),
+    };
+    handle_gossip(
+        &mut swarm,
+        &mut state,
+        gossip_event(attacker, &topic, &msg, 1),
+    );
+
+    let session = state.sessions.get(&session_id).expect("session");
+    assert!(session.public.signing_message.is_none());
+    assert!(session.private.sign_nonces.is_empty());
+    assert!(logs.contents().contains("SignInit sender is not initiator"));
+}
+
+#[tokio::test]
+async fn sign_shares_rejects_mismatched_signing_package_message() {
+    let mut swarm = build_swarm();
+    let mut state = AppState::new();
+    let session_id = Uuid::new_v4();
+    let topic = gossipsub::IdentTopic::new("frost/dkg-sign");
+    let local_peer = *swarm.local_peer_id();
+    let initiator = PeerId::random();
+    let other_peer = PeerId::random();
+    let local_id = derive_identifier(&local_peer, session_id);
+    let other_id = derive_identifier(&other_peer, session_id);
+
+    let ids = vec![local_id, other_id];
+    let (mut shares, _pubkey_package) = frost_secp256k1::keys::generate_with_dealer(
+        2,
+        2,
+        frost_secp256k1::keys::IdentifierList::Custom(&ids),
+        frost_secp256k1::rand_core::OsRng,
+    )
+    .expect("dealer keygen");
+    let secret_share = shares.remove(&local_id).expect("local share");
+    let key_package = frost_secp256k1::keys::KeyPackage::try_from(secret_share).expect("key pkg");
+
+    fs::create_dir_all("frost_secrets").expect("create frost_secrets");
+    let key_path = format!("frost_secrets/{session_id}-{local_peer}.keypkg");
+    let key_bytes = key_package.serialize().expect("serialize key pkg");
+    fs::write(&key_path, key_bytes).expect("write key pkg");
+
+    let (nonces, local_commitments) = frost_secp256k1::round1::commit(
+        key_package.signing_share(),
+        &mut frost_secp256k1::rand_core::OsRng,
+    );
+    let (_unused_nonces, other_commitments) = frost_secp256k1::round1::commit(
+        key_package.signing_share(),
+        &mut frost_secp256k1::rand_core::OsRng,
+    );
+    let mut commitments = BTreeMap::new();
+    commitments.insert(local_id, local_commitments);
+    commitments.insert(other_id, other_commitments);
+
+    let signing_package = frost_secp256k1::SigningPackage::new(commitments, b"evil-message");
+    let payload = signing_package.serialize().expect("serialize signing package");
+
+    let mut session = SessionState::new((2, 2));
+    session.public.initiator = Some(initiator);
+    session.public.signing_message = Some(b"approved-message".to_vec());
+    session.public.participants_keygen.insert(local_peer, local_id);
+    session.private.sign_nonces.insert(local_id, nonces);
+    state.sessions.insert(session_id, session);
+
+    let logs = SharedBuffer::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(Level::WARN)
+        .with_writer(logs.clone())
+        .with_ansi(false)
+        .without_time()
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let msg = GossipMessage {
+        session_id,
+        round_kind: RoundKind::SignShares,
+        threshold: (2, 2),
+        payload,
+    };
+    handle_gossip(
+        &mut swarm,
+        &mut state,
+        gossip_event(initiator, &topic, &msg, 1),
+    );
+
+    let session = state.sessions.get(&session_id).expect("session");
+    assert!(session.private.sign_nonces.contains_key(&local_id));
+    assert!(logs.contents().contains("signing package message mismatch"));
+
+    let _ = fs::remove_file(&key_path);
+}

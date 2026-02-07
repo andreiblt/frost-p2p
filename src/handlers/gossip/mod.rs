@@ -44,7 +44,14 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                         part3::handle(swarm, state, &msg, &message.topic, sender_peer, local_peer);
                     }
                     RoundKind::SignInit => {
-                        sign_init::handle(swarm, state, &msg, &message.topic, local_peer);
+                        sign_init::handle(
+                            swarm,
+                            state,
+                            &msg,
+                            &message.topic,
+                            sender_peer,
+                            local_peer,
+                        );
                     }
                     RoundKind::SignCommitments => {
                         sign_part1::handle(
@@ -57,7 +64,14 @@ pub fn handle(swarm: &mut Swarm<FrostBehaviour>, state: &mut AppState, event: go
                         );
                     }
                     RoundKind::SignShares => {
-                        sign_part2::handle(swarm, state, &msg, message.topic, local_peer);
+                        sign_part2::handle(
+                            swarm,
+                            state,
+                            &msg,
+                            message.topic,
+                            sender_peer,
+                            local_peer,
+                        );
                     }
                     RoundKind::SignAggregate => {
                         aggregate::handle(state, &msg, sender_peer, local_peer);
