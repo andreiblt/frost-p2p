@@ -121,7 +121,7 @@ pub fn handle_request(
                 .collect();
 
             let round2_pkgs = &session.private.round2_pub_pkgs;
-            let round2_secret_pkg = match session.private.round2_secret.take() {
+            let round2_secret_pkg = match session.private.round2_secret.as_ref() {
                 Some(v) => v,
                 None => {
                     warn!("part3 skipped: missing round2 secret");
@@ -202,12 +202,32 @@ pub fn handle_request(
 
             let frost_topic = gossipsub::IdentTopic::new(FROST_TOPIC);
 
-            let publish_res = swarm.behaviour_mut().gossipsub.publish(frost_topic, bytes);
+            match swarm.behaviour_mut().gossipsub.publish(frost_topic, bytes) {
+                Ok(res) => {
+                    info!(
+                        "gossip part3 publish result: session_id={}, res={}",
+                        request.session_id, res
+                    );
+                }
+                Err(err) => {
+                    warn!(
+                        "gossip part3 broadcast failed: session_id={}, err={}",
+                        request.session_id, err
+                    );
+                    return FrostRes {
+                        message_id: request.message_id.clone(),
+                        ok: false,
+                        reason: Some("publish keygen finalize failed".to_string()),
+                    };
+                }
+            };
+
+            session.private.round2_secret = None;
+            session.private.round2_pub_pkgs.clear();
 
             info!(
-                "gossip part3 broadcast: session_id={}, ok={}",
-                request.session_id,
-                publish_res.is_ok()
+                "gossip part3 broadcast: session_id={}, ok=true",
+                request.session_id
             );
         }
     } else {

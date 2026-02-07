@@ -1,7 +1,9 @@
+use std::collections::{HashMap, HashSet};
+
 use libp2p::{PeerId, Swarm, gossipsub};
 use tracing::{info, warn};
 
-use crate::behaviour::{FrostBehaviour, GossipMessage, RoundKind};
+use crate::behaviour::{FrostBehaviour, GossipMessage, KeygenInitPayload, RoundKind};
 use crate::state::{AppState, SessionState};
 
 use super::utils::get_peer_identifier;
@@ -17,35 +19,80 @@ pub fn handle(
     let (min, max) = msg.threshold;
     info!("gossip init: local_peer={peer_id}");
 
+    let init_payload = match serde_json::from_slice::<KeygenInitPayload>(&msg.payload) {
+        Ok(v) => v,
+        Err(err) => {
+            warn!(%err, "init gossip ignored, invalid keygen init payload");
+            return;
+        }
+    };
+
+    if propagation_source != init_payload.initiator {
+        warn!("init gossip ignored, sender is not payload initiator");
+        return;
+    }
+
+    if init_payload.participants.len() != max as usize {
+        warn!("init gossip ignored, participant list size does not match max threshold");
+        return;
+    }
+
+    let unique_participant_count: usize = init_payload
+        .participants
+        .iter()
+        .copied()
+        .collect::<HashSet<_>>()
+        .len();
+    if unique_participant_count != init_payload.participants.len() {
+        warn!("init gossip ignored, participant list contains duplicates");
+        return;
+    }
+    if unique_participant_count < min as usize {
+        warn!("init gossip ignored, participant list below minimum threshold");
+        return;
+    }
+
+    if !init_payload.participants.contains(&peer_id) {
+        info!("init gossip ignored, local peer not selected for keygen");
+        return;
+    }
+
     if state.sessions.contains_key(&msg.session_id) {
         warn!("init gossip ignore, session already exists");
         return;
     }
+
+    let mut participants_keygen = HashMap::new();
+    for participant in &init_payload.participants {
+        let participant_identifier = match get_peer_identifier(participant, msg.session_id) {
+            Ok(v) => v,
+            Err(err) => {
+                warn!(%err, "part 1 aborted, participant identifier derive failed");
+                return;
+            }
+        };
+        participants_keygen.insert(*participant, participant_identifier);
+    }
+    let current_peer_identifier = match participants_keygen.get(&peer_id).copied() {
+        Some(v) => v,
+        None => {
+            warn!("part 1 aborted, local peer identifier missing from allowlist");
+            return;
+        }
+    };
 
     let session = state
         .sessions
         .entry(msg.session_id)
         .or_insert_with(|| SessionState::new((min, max)));
 
-    if session.public.initiator.is_some() {
-        info!("init gossip ignore, round 1 initiator already exists");
-        return;
-    }
-
-    session.public.initiator = Some(propagation_source);
+    session.public.initiator = Some(init_payload.initiator);
+    session.public.participants_keygen = participants_keygen;
 
     if session.private.round1_secret.is_some() {
         info!("init gossip ignore, round 1 secret already exists");
         return;
     }
-
-    let current_peer_identifier = match get_peer_identifier(&peer_id, msg.session_id) {
-        Ok(v) => v,
-        Err(err) => {
-            warn!(%err, "part 1 aborted, peer identifier derive failed");
-            return;
-        }
-    };
 
     let (secret_pkg, pub_pkg) = match frost_secp256k1::keys::dkg::part1(
         current_peer_identifier,

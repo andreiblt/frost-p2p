@@ -74,7 +74,7 @@ pub fn handle(
         return;
     }
 
-    let signing_nonces = match curr_session.private.sign_nonces.remove(&peer_identifier) {
+    let signing_nonces = match curr_session.private.sign_nonces.get(&peer_identifier) {
         Some(v) => v,
         None => {
             warn!("gossip sign part2 aborted, signing nonces not found for participant");
@@ -90,6 +90,7 @@ pub fn handle(
                 return;
             }
         };
+    curr_session.private.sign_nonces.remove(&peer_identifier);
 
     let payload = frost_secp256k1::round2::SignatureShare::serialize(&signature_share);
 

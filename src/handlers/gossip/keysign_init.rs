@@ -73,6 +73,47 @@ pub fn handle(
             return;
         }
     };
+
+    if curr_session
+        .private
+        .sign_nonces
+        .contains_key(&peer_identifier)
+    {
+        let existing_commitments = match curr_session
+            .public
+            .signing_commitments
+            .get(&peer_identifier)
+        {
+            Some(v) => v,
+            None => {
+                warn!("gossip sign part1 aborted, signing nonce already exists without commitment");
+                return;
+            }
+        };
+        let payload = match existing_commitments.serialize() {
+            Ok(v) => v,
+            Err(err) => {
+                warn!(
+                    %err,
+                    "gossip sign part1 aborted, failed to serialize existing commitments"
+                );
+                return;
+            }
+        };
+        let out = GossipMessage {
+            session_id: msg.session_id,
+            round_kind: RoundKind::SignCommitments,
+            threshold: msg.threshold,
+            payload,
+        };
+        let bytes = serde_json::to_vec(&out).expect("encode gossip msg");
+        let _ = swarm
+            .behaviour_mut()
+            .gossipsub
+            .publish(topic.clone(), bytes);
+        return;
+    }
+
     curr_session
         .private
         .sign_nonces

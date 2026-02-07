@@ -14,7 +14,7 @@ Peers (3x):
 RUST_LOG=info cargo run
 ```
 
-Look for `is_signature_valid=true` in the coordinator logs. The signing flow lives in `src/handlers/gossip/sign_part1.rs`, `src/handlers/gossip/sign_part2.rs`, and `src/handlers/gossip/aggregate.rs`.
+Look for `is_signature_valid=true` in the coordinator logs. The signing flow lives in `src/handlers/gossip/keysign_init.rs`, `src/handlers/gossip/keysign_share.rs`, and `src/handlers/gossip/aggregate.rs`.
 
 ## Authentication & Peer Identity
 
@@ -27,3 +27,23 @@ Transport connections use libp2p **Noise** (`src/main.rs`) for encryption and au
 ## Key Share Storage
 
 FROST key packages are written to `frost_secrets/{session_id}-{peer_id}.keypkg` with `0600` permissions on Unix (`src/handlers/request_response/utils.rs`).
+
+## Security Status
+
+Recent hardening implemented:
+- Moved DKG Round 2 packages to private session state so they are not part of serializable public state.
+- Added:
+  * explicit `KeygenInit` payload with initiator + participant allowlist.
+  * strict `KeygenFinalize` checks: sender must already be a known participant, participant map/identifiers must match local state, and unknown sessions are rejected.
+  * Round 2 request/response sender validation to reject non-participants and identifier mismatches.
+- Enforced participant allowlist in `KeygenCommit`; unknown senders and identifier mismatches are rejected.
+- Replaced full-session `KeygenFinalize` broadcast with a minimal finalize payload.
+- Enforced `SignInit` authorization: only the session initiator can trigger signing.
+- Enforced `SignShares` authorization: only the initiator can send the signing package.
+- Bound signing to the approved message by rejecting `SigningPackage` messages that do not match stored `signing_message`.
+- Made signing nonces single-use by consuming them immediately after successful share generation.
+- Made duplicate `SignInit` idempotent for participants by reusing existing commitments instead of regenerating nonces.
+- Restricted `SignAggregate` to accept shares only from identifiers in the active signing commitments set.
+- Allowed same-signer share replacement at the initiator so a bad first share does not permanently stall aggregation.
+- Cleared signing state after successful signature aggregation.
+- Updated gossipsub message-id derivation to include source and sequence number to avoid dropping distinct finalize messages with identical payloads.

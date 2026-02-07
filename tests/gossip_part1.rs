@@ -1,4 +1,4 @@
-use frost::behaviour::{FrostBehaviour, GossipMessage, RoundKind};
+use frost::behaviour::{FrostBehaviour, GossipMessage, KeygenInitPayload, RoundKind};
 use frost::handlers::handle_gossip;
 use frost::state::AppState;
 use libp2p::gossipsub;
@@ -54,6 +54,25 @@ fn derive_identifier(peer_id: &libp2p::PeerId, session_id: Uuid) -> frost_secp25
     .expect("identifier")
 }
 
+fn build_keygen_init(
+    session_id: Uuid,
+    threshold: (u16, u16),
+    initiator: libp2p::PeerId,
+    participants: Vec<libp2p::PeerId>,
+) -> GossipMessage {
+    let payload = serde_json::to_vec(&KeygenInitPayload {
+        initiator,
+        participants,
+    })
+    .expect("encode init payload");
+    GossipMessage {
+        session_id,
+        round_kind: RoundKind::KeygenInit,
+        threshold,
+        payload,
+    }
+}
+
 #[tokio::test]
 async fn part1_happy_path() {
     if std::env::var("RUN_NETWORK_TESTS").is_err() {
@@ -65,23 +84,24 @@ async fn part1_happy_path() {
     let mut state = AppState::new();
     let session_id = Uuid::new_v4();
     let topic = gossipsub::IdentTopic::new("frost/key-exchange");
-
-    let init = GossipMessage {
-        session_id,
-        round_kind: RoundKind::KeygenInit,
-        threshold: (3, 5),
-        payload: Vec::new(),
-    };
     let local_peer = *swarm.local_peer_id();
+    let mut remote_peers = Vec::new();
+    let mut participants = vec![local_peer];
+    for _ in 0..4 {
+        let peer = Keypair::generate_ed25519().public().to_peer_id();
+        remote_peers.push(peer);
+        participants.push(peer);
+    }
+
+    let init = build_keygen_init(session_id, (3, 5), local_peer, participants);
     handle_gossip(
         &mut swarm,
         &mut state,
         gossip_event(local_peer, &topic, &init, 1),
     );
 
-    for i in 0..4 {
-        let peer = Keypair::generate_ed25519().public().to_peer_id();
-        let identifier = derive_identifier(&peer, session_id);
+    for (i, peer) in remote_peers.iter().enumerate() {
+        let identifier = derive_identifier(peer, session_id);
         let (_secret, pkg) =
             frost_secp256k1::keys::dkg::part1(identifier, 5, 3, frost_secp256k1::rand_core::OsRng)
                 .expect("part1");
@@ -95,7 +115,7 @@ async fn part1_happy_path() {
         handle_gossip(
             &mut swarm,
             &mut state,
-            gossip_event(peer, &topic, &msg, 2 + i as u64),
+            gossip_event(*peer, &topic, &msg, 2 + i as u64),
         );
     }
 
@@ -117,14 +137,13 @@ async fn part1_no_other_peers() {
     let mut state = AppState::new();
     let session_id = Uuid::new_v4();
     let topic = gossipsub::IdentTopic::new("frost/key-exchange");
-
-    let init = GossipMessage {
-        session_id,
-        round_kind: RoundKind::KeygenInit,
-        threshold: (3, 5),
-        payload: Vec::new(),
-    };
     let local_peer = *swarm.local_peer_id();
+    let mut participants = vec![local_peer];
+    for _ in 0..4 {
+        participants.push(Keypair::generate_ed25519().public().to_peer_id());
+    }
+
+    let init = build_keygen_init(session_id, (3, 5), local_peer, participants);
     handle_gossip(
         &mut swarm,
         &mut state,
@@ -134,7 +153,7 @@ async fn part1_no_other_peers() {
     let session = state.sessions.get(&session_id).expect("session");
     assert!(session.private.round1_secret.is_some());
     assert_eq!(session.public.round1_pub_pkgs.len(), 1);
-    assert_eq!(session.public.participants_keygen.len(), 1);
+    assert_eq!(session.public.participants_keygen.len(), 5);
 }
 
 #[tokio::test]
@@ -148,14 +167,13 @@ async fn part1_not_enough_peers() {
     let mut state = AppState::new();
     let session_id = Uuid::new_v4();
     let topic = gossipsub::IdentTopic::new("frost/key-exchange");
-
-    let init = GossipMessage {
-        session_id,
-        round_kind: RoundKind::KeygenInit,
-        threshold: (3, 5),
-        payload: Vec::new(),
-    };
     let local_peer = *swarm.local_peer_id();
+    let mut participants = vec![local_peer];
+    for _ in 0..4 {
+        participants.push(Keypair::generate_ed25519().public().to_peer_id());
+    }
+
+    let init = build_keygen_init(session_id, (3, 5), local_peer, participants);
     handle_gossip(
         &mut swarm,
         &mut state,
@@ -191,14 +209,13 @@ async fn part1_corrupted_payload() {
     let mut state = AppState::new();
     let session_id = Uuid::new_v4();
     let topic = gossipsub::IdentTopic::new("frost/key-exchange");
-
-    let init = GossipMessage {
-        session_id,
-        round_kind: RoundKind::KeygenInit,
-        threshold: (3, 5),
-        payload: Vec::new(),
-    };
     let local_peer = *swarm.local_peer_id();
+    let mut participants = vec![local_peer];
+    for _ in 0..4 {
+        participants.push(Keypair::generate_ed25519().public().to_peer_id());
+    }
+
+    let init = build_keygen_init(session_id, (3, 5), local_peer, participants);
     handle_gossip(
         &mut swarm,
         &mut state,

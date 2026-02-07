@@ -32,12 +32,17 @@ pub fn handle(
     };
 
     if let Some(finalize_payload) = finalize_payload {
-        if !curr_session.public.participants_keygen.contains_key(&sender_peer) {
+        if !curr_session
+            .public
+            .participants_keygen
+            .contains_key(&sender_peer)
+        {
             warn!("gossip part3 aborted, finalize sender not in keygen participants");
             return;
         }
 
-        if finalize_payload.participants_keygen.len() != curr_session.public.participants_keygen.len()
+        if finalize_payload.participants_keygen.len()
+            != curr_session.public.participants_keygen.len()
         {
             warn!("gossip part3 aborted, finalize participant set size mismatch");
             return;
@@ -66,7 +71,12 @@ pub fn handle(
             }
         }
 
-        if curr_session.public.public_key_package.is_none() {
+        if let Some(existing_public_key_package) = &curr_session.public.public_key_package {
+            if existing_public_key_package != &finalize_payload.public_key_package {
+                warn!("gossip part3 aborted, finalize public key package mismatch");
+                return;
+            }
+        } else {
             curr_session.public.public_key_package = Some(finalize_payload.public_key_package);
         }
     } else if curr_session.public.initiator.is_none() {

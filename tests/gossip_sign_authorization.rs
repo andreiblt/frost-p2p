@@ -3,7 +3,9 @@ use std::fs;
 use std::io;
 use std::sync::{Arc, Mutex};
 
-use frost::behaviour::{FrostBehaviour, GossipMessage, KeygenFinalizePayload, RoundKind};
+use frost::behaviour::{
+    FrostBehaviour, GossipMessage, KeygenFinalizePayload, KeygenInitPayload, RoundKind,
+};
 use frost::handlers::handle_gossip;
 use frost::state::{AppState, SessionState};
 use libp2p::gossipsub;
@@ -178,12 +180,17 @@ async fn sign_shares_rejects_mismatched_signing_package_message() {
     commitments.insert(other_id, other_commitments);
 
     let signing_package = frost_secp256k1::SigningPackage::new(commitments, b"evil-message");
-    let payload = signing_package.serialize().expect("serialize signing package");
+    let payload = signing_package
+        .serialize()
+        .expect("serialize signing package");
 
     let mut session = SessionState::new((2, 2));
     session.public.initiator = Some(initiator);
     session.public.signing_message = Some(b"approved-message".to_vec());
-    session.public.participants_keygen.insert(local_peer, local_id);
+    session
+        .public
+        .participants_keygen
+        .insert(local_peer, local_id);
     session.private.sign_nonces.insert(local_id, nonces);
     state.sessions.insert(session_id, session);
 
@@ -256,12 +263,17 @@ async fn sign_shares_consumes_nonces_once() {
     commitments.insert(other_id, other_commitments);
 
     let signing_package = frost_secp256k1::SigningPackage::new(commitments, b"approved-message");
-    let payload = signing_package.serialize().expect("serialize signing package");
+    let payload = signing_package
+        .serialize()
+        .expect("serialize signing package");
 
     let mut session = SessionState::new((2, 2));
     session.public.initiator = Some(initiator);
     session.public.signing_message = Some(b"approved-message".to_vec());
-    session.public.participants_keygen.insert(local_peer, local_id);
+    session
+        .public
+        .participants_keygen
+        .insert(local_peer, local_id);
     session.private.sign_nonces.insert(local_id, nonces);
     state.sessions.insert(session_id, session);
 
@@ -415,5 +427,219 @@ async fn keygen_finalize_does_not_bootstrap_unknown_session() {
         !state.sessions.contains_key(&session_id),
         "finalize from unknown session must not create session state"
     );
-    assert!(logs.contents().contains("gossip part3 aborted, session not found"));
+    assert!(
+        logs.contents()
+            .contains("gossip part3 aborted, session not found")
+    );
+}
+
+#[tokio::test]
+async fn keygen_finalize_rejects_public_key_package_mismatch() {
+    let mut swarm = build_swarm();
+    let mut state = AppState::new();
+    let session_id = Uuid::new_v4();
+    let topic = gossipsub::IdentTopic::new("frost/dkg-sign");
+    let initiator = *swarm.local_peer_id();
+    let sender = PeerId::random();
+
+    let (_shares_one, existing_public_key_package) = frost_secp256k1::keys::generate_with_dealer(
+        2,
+        2,
+        frost_secp256k1::keys::IdentifierList::Default,
+        frost_secp256k1::rand_core::OsRng,
+    )
+    .expect("dealer keygen one");
+    let (_shares_two, mismatched_public_key_package) = frost_secp256k1::keys::generate_with_dealer(
+        2,
+        2,
+        frost_secp256k1::keys::IdentifierList::Default,
+        frost_secp256k1::rand_core::OsRng,
+    )
+    .expect("dealer keygen two");
+
+    let mut session = SessionState::new((2, 2));
+    session.public.initiator = Some(initiator);
+    session
+        .public
+        .participants_keygen
+        .insert(sender, derive_identifier(&sender, session_id));
+    session.public.public_key_package = Some(existing_public_key_package.clone());
+    state.sessions.insert(session_id, session);
+
+    let mut participants_keygen = HashMap::new();
+    participants_keygen.insert(sender, derive_identifier(&sender, session_id));
+    let finalize_payload = KeygenFinalizePayload {
+        initiator,
+        participants_keygen,
+        public_key_package: mismatched_public_key_package,
+    };
+    let msg = GossipMessage {
+        session_id,
+        round_kind: RoundKind::KeygenFinalize,
+        threshold: (2, 2),
+        payload: serde_json::to_vec(&finalize_payload).expect("serialize finalize payload"),
+    };
+
+    let logs = SharedBuffer::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(Level::WARN)
+        .with_writer(logs.clone())
+        .with_ansi(false)
+        .without_time()
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    handle_gossip(
+        &mut swarm,
+        &mut state,
+        gossip_event(sender, &topic, &msg, 1),
+    );
+
+    let session = state.sessions.get(&session_id).expect("session");
+    assert_eq!(
+        session.public.public_key_package,
+        Some(existing_public_key_package)
+    );
+    assert!(
+        logs.contents()
+            .contains("gossip part3 aborted, finalize public key package mismatch")
+    );
+}
+
+#[tokio::test]
+async fn keygen_commit_rejects_sender_outside_allowlist() {
+    let mut swarm = build_swarm();
+    let mut state = AppState::new();
+    let session_id = Uuid::new_v4();
+    let topic = gossipsub::IdentTopic::new("frost/dkg-sign");
+    let local_peer = *swarm.local_peer_id();
+    let legit_peer = PeerId::random();
+    let attacker = PeerId::random();
+
+    let init_payload = KeygenInitPayload {
+        initiator: local_peer,
+        participants: vec![local_peer, legit_peer],
+    };
+    let init = GossipMessage {
+        session_id,
+        round_kind: RoundKind::KeygenInit,
+        threshold: (2, 2),
+        payload: serde_json::to_vec(&init_payload).expect("serialize init payload"),
+    };
+    handle_gossip(
+        &mut swarm,
+        &mut state,
+        gossip_event(local_peer, &topic, &init, 1),
+    );
+
+    let attacker_id = derive_identifier(&attacker, session_id);
+    let (_secret, attacker_pkg) =
+        frost_secp256k1::keys::dkg::part1(attacker_id, 2, 2, frost_secp256k1::rand_core::OsRng)
+            .expect("attacker part1");
+    let msg = GossipMessage {
+        session_id,
+        round_kind: RoundKind::KeygenCommit,
+        threshold: (2, 2),
+        payload: attacker_pkg
+            .serialize()
+            .expect("serialize attacker package"),
+    };
+    handle_gossip(
+        &mut swarm,
+        &mut state,
+        gossip_event(attacker, &topic, &msg, 2),
+    );
+
+    let session = state.sessions.get(&session_id).expect("session");
+    assert_eq!(session.public.participants_keygen.len(), 2);
+    assert!(!session.public.participants_keygen.contains_key(&attacker));
+    assert_eq!(
+        session.public.round1_pub_pkgs.len(),
+        1,
+        "unknown allowlist sender must not be able to add keygen package"
+    );
+}
+
+#[tokio::test]
+async fn sign_aggregate_rejects_non_selected_participant_share() {
+    let mut swarm = build_swarm();
+    let mut state = AppState::new();
+    let session_id = Uuid::new_v4();
+    let topic = gossipsub::IdentTopic::new("frost/dkg-sign");
+    let initiator = *swarm.local_peer_id();
+    let selected_one = PeerId::random();
+    let selected_two = PeerId::random();
+    let outsider = PeerId::random();
+    let selected_one_id = derive_identifier(&selected_one, session_id);
+    let selected_two_id = derive_identifier(&selected_two, session_id);
+    let outsider_id = derive_identifier(&outsider, session_id);
+
+    let ids = vec![selected_one_id, selected_two_id];
+    let (mut shares, public_key_package) = frost_secp256k1::keys::generate_with_dealer(
+        2,
+        2,
+        frost_secp256k1::keys::IdentifierList::Custom(&ids),
+        frost_secp256k1::rand_core::OsRng,
+    )
+    .expect("dealer keygen");
+    let key_package_one = frost_secp256k1::keys::KeyPackage::try_from(
+        shares.remove(&selected_one_id).expect("share one"),
+    )
+    .expect("key package one");
+    let key_package_two = frost_secp256k1::keys::KeyPackage::try_from(
+        shares.remove(&selected_two_id).expect("share two"),
+    )
+    .expect("key package two");
+
+    let (nonces_one, commitments_one) = frost_secp256k1::round1::commit(
+        key_package_one.signing_share(),
+        &mut frost_secp256k1::rand_core::OsRng,
+    );
+    let (_nonces_two, commitments_two) = frost_secp256k1::round1::commit(
+        key_package_two.signing_share(),
+        &mut frost_secp256k1::rand_core::OsRng,
+    );
+    let mut commitments = BTreeMap::new();
+    commitments.insert(selected_one_id, commitments_one);
+    commitments.insert(selected_two_id, commitments_two);
+    let signing_package = frost_secp256k1::SigningPackage::new(commitments.clone(), b"approved");
+    let share_one = frost_secp256k1::round2::sign(&signing_package, &nonces_one, &key_package_one)
+        .expect("share");
+
+    let mut session = SessionState::new((2, 3));
+    session.public.initiator = Some(initiator);
+    session.public.signing_message = Some(b"approved".to_vec());
+    session.public.signing_commitments = commitments;
+    session.public.public_key_package = Some(public_key_package);
+    session
+        .public
+        .participants_keygen
+        .insert(selected_one, selected_one_id);
+    session
+        .public
+        .participants_keygen
+        .insert(selected_two, selected_two_id);
+    session
+        .public
+        .participants_keygen
+        .insert(outsider, outsider_id);
+    state.sessions.insert(session_id, session);
+
+    let msg = GossipMessage {
+        session_id,
+        round_kind: RoundKind::SignAggregate,
+        threshold: (2, 3),
+        payload: frost_secp256k1::round2::SignatureShare::serialize(&share_one),
+    };
+    handle_gossip(
+        &mut swarm,
+        &mut state,
+        gossip_event(outsider, &topic, &msg, 1),
+    );
+
+    let session = state.sessions.get(&session_id).expect("session");
+    assert!(
+        session.public.signing_shares.is_empty(),
+        "non-selected participant share must be ignored"
+    );
 }

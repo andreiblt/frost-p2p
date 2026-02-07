@@ -45,15 +45,22 @@ pub fn handle(state: &mut AppState, msg: &GossipMessage, sender_peer: PeerId, lo
             return;
         }
     };
+    if !curr_session
+        .public
+        .signing_commitments
+        .contains_key(&propagating_source_identifier)
+    {
+        warn!("gossip sign aggregate aborted, share sender is not in active signing commitments");
+        return;
+    }
 
     curr_session
         .public
         .signing_shares
-        .entry(propagating_source_identifier)
-        .or_insert(signing_share);
+        .insert(propagating_source_identifier, signing_share);
 
     let needed = curr_session.public.signing_commitments.len();
-    if curr_session.public.signing_shares.len() != needed {
+    if curr_session.public.signing_shares.len() < needed {
         return;
     }
 
@@ -93,6 +100,12 @@ pub fn handle(state: &mut AppState, msg: &GossipMessage, sender_peer: PeerId, lo
         .verifying_key()
         .verify(signing_message, &group_signature)
         .is_ok();
+
+    if is_signature_valid {
+        curr_session.public.signing_shares.clear();
+        curr_session.public.signing_commitments.clear();
+        curr_session.public.signing_message = None;
+    }
 
     info!("is_signature_valid={}", is_signature_valid);
 }

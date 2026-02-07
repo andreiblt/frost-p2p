@@ -93,11 +93,17 @@ pub fn handle(
         }
     };
 
-    session
-        .public
-        .participants_keygen
-        .entry(sender_peer)
-        .or_insert(sender_identifier);
+    let expected_sender_identifier = match session.public.participants_keygen.get(&sender_peer) {
+        Some(v) => *v,
+        None => {
+            warn!("part1 aborted, sender not in keygen participant allowlist");
+            return;
+        }
+    };
+    if expected_sender_identifier != sender_identifier {
+        warn!("part1 aborted, sender identifier mismatch");
+        return;
+    }
     session
         .public
         .round1_pub_pkgs
@@ -112,6 +118,7 @@ pub fn handle(
     let (_, max) = msg.threshold;
     if session.public.round1_pub_pkgs.len() == max as usize
         && session.private.round2_secret.is_none()
+        && session.private.round1_secret.is_some()
     {
         let local_identifier = match get_peer_identifier(swarm.local_peer_id(), msg.session_id) {
             Ok(v) => v,

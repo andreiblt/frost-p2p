@@ -1,4 +1,4 @@
-use frost::behaviour::{FrostReq, RoundKind, PROTOCOL_VERSION};
+use frost::behaviour::{FrostReq, PROTOCOL_VERSION, RoundKind};
 use frost::handlers::request_response::validate_req;
 use uuid::Uuid;
 

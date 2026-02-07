@@ -11,7 +11,7 @@ use tokio::time;
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
-use frost::behaviour::{FrostBehaviour, FrostEvent, GossipMessage, RoundKind};
+use frost::behaviour::{FrostBehaviour, FrostEvent, GossipMessage, KeygenInitPayload, RoundKind};
 use frost::handlers::{
     handle_connection_established, handle_gossip, handle_identify, handle_mdns, handle_ping,
     handle_request_response,
@@ -19,6 +19,21 @@ use frost::handlers::{
 use frost::state::{AppState, SessionState};
 const LISTEN_ADDR: &str = "/ip4/0.0.0.0/tcp/0";
 const FROST_TOPIC: &str = "frost/dkg-sign";
+
+fn derive_identifier_for_session(
+    peer_id: &libp2p::PeerId,
+    session_id: Uuid,
+) -> Result<frost_secp256k1::Identifier, frost_secp256k1::Error> {
+    frost_secp256k1::Identifier::derive(
+        [
+            b"frost-id",
+            session_id.to_string().as_bytes(),
+            peer_id.to_bytes().as_ref(),
+        ]
+        .concat()
+        .as_slice(),
+    )
+}
 
 fn handle_swarm_event(
     swarm: &mut Swarm<FrostBehaviour>,
@@ -111,23 +126,56 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 }
                 if sub_count >= min_gossip_peers {
                     let session_id = Uuid::new_v4();
+                    let mut selected_participants: Vec<_> =
+                        app_state.gossip_subscribers.iter().copied().collect();
+                    selected_participants.sort_by_key(|peer| peer.to_bytes());
+                    selected_participants.truncate(threshold.1 as usize);
+
                     let mut session = SessionState::new(threshold);
                     session.public.initiator = Some(*swarm.local_peer_id());
+                    for participant in &selected_participants {
+                        let participant_identifier =
+                            match derive_identifier_for_session(participant, session_id) {
+                                Ok(v) => v,
+                                Err(err) => {
+                                    eprintln!(
+                                        "Init aborted for session {session_id}: identifier derive failed for participant {participant}: {err}"
+                                    );
+                                    continue;
+                                }
+                            };
+                        session
+                            .public
+                            .participants_keygen
+                            .insert(*participant, participant_identifier);
+                    }
+                    if session.public.participants_keygen.len() != threshold.1 as usize {
+                        eprintln!(
+                            "Init aborted for session {session_id}: participant allowlist incomplete"
+                        );
+                        continue;
+                    }
                     app_state.sessions.insert(session_id, session);
+                    let init_payload = KeygenInitPayload {
+                        initiator: *swarm.local_peer_id(),
+                        participants: selected_participants,
+                    };
+                    let payload = serde_json::to_vec(&init_payload).expect("encode init payload");
 
                     let msg = GossipMessage {
                         session_id,
                         round_kind: RoundKind::KeygenInit,
                         threshold,
-                        payload: Vec::new(),
+                        payload,
                     };
                     let bytes = serde_json::to_vec(&msg).expect("encode init gossip msg");
                     if let Err(err) = swarm.behaviour_mut().gossipsub.publish(topic.clone(), bytes) {
                         eprintln!("Init publish failed: {err:?}");
+                        app_state.sessions.remove(&session_id);
                     } else {
                         println!("Triggered init session {session_id}");
+                        pending_init = false;
                     }
-                    pending_init = false;
                 }
             }
             event = swarm.select_next_some() => {
