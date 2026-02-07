@@ -18,6 +18,7 @@ pub fn handle(
     info!("gossip init: local_peer={peer_id}");
 
     if state.sessions.contains_key(&msg.session_id) {
+        warn!("init gossip ignore, session already exists");
         return;
     }
 
@@ -25,6 +26,7 @@ pub fn handle(
         .sessions
         .entry(msg.session_id)
         .or_insert_with(|| SessionState::new((min, max)));
+
     if session.public.initiator.is_some() {
         info!("init gossip ignore, round 1 initiator already exists");
         return;
@@ -64,17 +66,26 @@ pub fn handle(
         .or_insert(current_peer_identifier);
     session.private.round1_secret = Some(secret_pkg);
 
-    let payload = pub_pkg.serialize().expect("serialize round 1 pkg");
+    let payload = match pub_pkg.serialize() {
+        Ok(v) => v,
+        Err(err) => {
+            warn!(%err, "part1 aborted, pub pkg serialize failed");
+            return;
+        }
+    };
+
     session
         .public
         .round1_pub_pkgs
         .insert(current_peer_identifier, pub_pkg);
+
     let out = GossipMessage {
         session_id: msg.session_id,
         round_kind: RoundKind::KeygenCommit,
         threshold: (min, max),
         payload,
     };
+
     let bytes = serde_json::to_vec(&out).expect("encode gossip msg");
     let publish_res = swarm
         .behaviour_mut()
