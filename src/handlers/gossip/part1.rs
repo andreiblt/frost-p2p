@@ -22,30 +22,43 @@ fn send_round2_packages(
     );
 
     for (recipient_id, pkg) in part2_pkgs {
-        if let Some(peer_id) = session
+        let peer_id = match session
             .public
             .participants_keygen
             .iter()
             .find_map(|(peer_id, id)| (id == recipient_id).then_some(*peer_id))
         {
-            if let Ok(payload) = pkg.serialize() {
-                let req = FrostReq {
-                    message_id: format!("r2-{}", session_id),
-                    protocol_v: PROTOCOL_VERSION.to_string(),
-                    session_id,
-                    msg_kind: RoundKind::KeygenShare,
-                    payload,
-                };
-
-                let req_id = swarm.behaviour_mut().rr.send_request(&peer_id, req);
-                info!(
-                    "gossip part2 sent: session_id={}, to={}, req_id={:?}",
-                    session_id, peer_id, req_id
+            Some(v) => v,
+            None => {
+                warn!(
+                    "gossip part2 skipped: no peer found for recipient identifier {:?}",
+                    recipient_id
                 );
-            } else {
-                warn!("gossip part2 skipped: failed to serialize package");
+                continue;
             }
-        }
+        };
+
+        let payload = match pkg.serialize() {
+            Ok(v) => v,
+            Err(err) => {
+                warn!(%err, "gossip part2 skipped: failed to serialize package");
+                continue;
+            }
+        };
+
+        let req = FrostReq {
+            message_id: format!("r2-{}", session_id),
+            protocol_v: PROTOCOL_VERSION.to_string(),
+            session_id,
+            msg_kind: RoundKind::KeygenShare,
+            payload,
+        };
+
+        let req_id = swarm.behaviour_mut().rr.send_request(&peer_id, req);
+        info!(
+            "gossip part2 sent: session_id={}, to={}, req_id={:?}",
+            session_id, peer_id, req_id
+        );
     }
 }
 
