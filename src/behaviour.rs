@@ -1,7 +1,8 @@
-use std::{error::Error, time::Duration};
+use std::{collections::HashMap, error::Error, time::Duration};
 
+use frost_secp256k1::Identifier;
 use libp2p::{
-    StreamProtocol, gossipsub, identify,
+    PeerId, StreamProtocol, gossipsub, identify,
     identity::Keypair,
     mdns, ping,
     request_response::{self, json},
@@ -47,6 +48,13 @@ pub struct GossipMessage {
     pub threshold: (u16, u16),
     // pub deadline: Option<Instant>,
     pub payload: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct KeygenFinalizePayload {
+    pub initiator: PeerId,
+    pub participants_keygen: HashMap<PeerId, Identifier>,
+    pub public_key_package: frost_secp256k1::keys::PublicKeyPackage,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

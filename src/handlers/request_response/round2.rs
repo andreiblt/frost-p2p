@@ -1,7 +1,9 @@
 use libp2p::{PeerId, Swarm, gossipsub};
 use tracing::{info, warn};
 
-use crate::behaviour::{FrostBehaviour, FrostReq, FrostRes, GossipMessage, RoundKind};
+use crate::behaviour::{
+    FrostBehaviour, FrostReq, FrostRes, GossipMessage, KeygenFinalizePayload, RoundKind,
+};
 use crate::state::AppState;
 
 use super::utils::save_key_package;
@@ -47,11 +49,11 @@ pub fn handle_request(
                         }
                     };
 
-                    session.public.round2_pub_pkgs.insert(sender_id, pkg);
+                    session.private.round2_pub_pkgs.insert(sender_id, pkg);
                     let (_, max) = session.public.threshold;
                     let expected = max.saturating_sub(1) as usize;
 
-                    if session.public.round2_pub_pkgs.len() == expected {
+                    if session.private.round2_pub_pkgs.len() == expected {
                         info!("gossip part3 trigger: session_id={}", request.session_id);
                         let local_id = frost_secp256k1::Identifier::derive(
                             [
@@ -80,7 +82,7 @@ pub fn handle_request(
                                 };
                             }
                         };
-                        let round2_pkgs = &session.public.round2_pub_pkgs;
+                        let round2_pkgs = &session.private.round2_pub_pkgs;
                         if let Some(round2_secret_pkg) = &session.private.round2_secret {
                             let (secret_pkg, pub_pkg) = match frost_secp256k1::keys::dkg::part3(
                                 round2_secret_pkg,
@@ -112,27 +114,41 @@ pub fn handle_request(
                                     warn!(%err, "failed to save key package");
                                 }
                             }
-                            session.public.public_key_package = Some(pub_pkg);
-                            let serialized_pub_session =
-                                match serde_json::to_string(&session.public) {
-                                    Ok(v) => v,
-                                    Err(err) => {
-                                        warn!(%err, "failed to serialize public session");
-                                        return FrostRes {
-                                            message_id: request.message_id.clone(),
-                                            ok: false,
-                                            reason: Some(
-                                                "serialize public session failed".to_string(),
-                                            ),
-                                        };
-                                    }
-                                };
-
+                            session.public.public_key_package = Some(pub_pkg.clone());
+                            let initiator = match session.public.initiator {
+                                Some(v) => v,
+                                None => {
+                                    warn!("part3 skipped: initiator not set");
+                                    return FrostRes {
+                                        message_id: request.message_id.clone(),
+                                        ok: false,
+                                        reason: Some("initiator not set".to_string()),
+                                    };
+                                }
+                            };
+                            let finalize_payload = KeygenFinalizePayload {
+                                initiator,
+                                participants_keygen: session.public.participants_keygen.clone(),
+                                public_key_package: pub_pkg,
+                            };
+                            let payload = match serde_json::to_vec(&finalize_payload) {
+                                Ok(v) => v,
+                                Err(err) => {
+                                    warn!(%err, "failed to serialize keygen finalize payload");
+                                    return FrostRes {
+                                        message_id: request.message_id.clone(),
+                                        ok: false,
+                                        reason: Some(
+                                            "serialize keygen finalize payload failed".to_string(),
+                                        ),
+                                    };
+                                }
+                            };
                             let out = GossipMessage {
                                 session_id: request.session_id,
                                 round_kind: RoundKind::KeygenFinalize,
                                 threshold: session.public.threshold,
-                                payload: serialized_pub_session.into_bytes(),
+                                payload,
                             };
                             let bytes = serde_json::to_vec(&out).expect("encode gossip msg");
 

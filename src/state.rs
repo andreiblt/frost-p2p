@@ -39,7 +39,6 @@ pub struct PublicSessionState {
     pub participants_keysign: HashMap<PeerId, Identifier>,
     pub signing_message: Option<Vec<u8>>,
     pub round1_pub_pkgs: BTreeMap<Identifier, dkg::round1::Package>,
-    pub round2_pub_pkgs: BTreeMap<Identifier, dkg::round2::Package>,
     pub public_key_package: Option<frost_secp256k1::keys::PublicKeyPackage>,
     pub signing_commitments: BTreeMap<Identifier, frost_secp256k1::round1::SigningCommitments>,
     pub signing_shares: BTreeMap<Identifier, frost_secp256k1::round2::SignatureShare>,
@@ -49,6 +48,7 @@ pub struct PublicSessionState {
 pub struct PrivateSessionState {
     pub round1_secret: Option<dkg::round1::SecretPackage>,
     pub round2_secret: Option<dkg::round2::SecretPackage>,
+    pub round2_pub_pkgs: BTreeMap<Identifier, dkg::round2::Package>,
     pub sign_nonces: HashMap<Identifier, frost_secp256k1::round1::SigningNonces>,
 }
 
@@ -57,6 +57,7 @@ impl PrivateSessionState {
         Self {
             round1_secret: None,
             round2_secret: None,
+            round2_pub_pkgs: BTreeMap::new(),
             sign_nonces: HashMap::new(),
         }
     }
@@ -72,7 +73,6 @@ impl SessionState {
                 participants_keysign: HashMap::new(),
                 signing_message: None,
                 round1_pub_pkgs: BTreeMap::new(),
-                round2_pub_pkgs: BTreeMap::new(),
                 public_key_package: None,
                 signing_commitments: BTreeMap::new(),
                 signing_shares: BTreeMap::new(),
@@ -80,6 +80,7 @@ impl SessionState {
             private: PrivateSessionState {
                 round1_secret: None,
                 round2_secret: None,
+                round2_pub_pkgs: BTreeMap::new(),
                 sign_nonces: HashMap::new(),
             },
         }
