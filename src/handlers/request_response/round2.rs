@@ -48,6 +48,25 @@ pub fn handle_request(
                             };
                         }
                     };
+                    let expected_sender_id = match session.public.participants_keygen.get(&peer) {
+                        Some(v) => *v,
+                        None => {
+                            warn!("part3 skipped: sender is not a keygen participant");
+                            return FrostRes {
+                                message_id: request.message_id.clone(),
+                                ok: false,
+                                reason: Some("sender is not a keygen participant".to_string()),
+                            };
+                        }
+                    };
+                    if expected_sender_id != sender_id {
+                        warn!("part3 skipped: sender identifier mismatch");
+                        return FrostRes {
+                            message_id: request.message_id.clone(),
+                            ok: false,
+                            reason: Some("sender identifier mismatch".to_string()),
+                        };
+                    }
 
                     session.private.round2_pub_pkgs.insert(sender_id, pkg);
                     let (_, max) = session.public.threshold;

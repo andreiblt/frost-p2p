@@ -364,3 +364,56 @@ async fn keygen_finalize_rejects_unknown_sender_participant_injection() {
             .contains("gossip part3 aborted, finalize sender not in keygen participants")
     );
 }
+
+#[tokio::test]
+async fn keygen_finalize_does_not_bootstrap_unknown_session() {
+    let mut swarm = build_swarm();
+    let mut state = AppState::new();
+    let session_id = Uuid::new_v4();
+    let topic = gossipsub::IdentTopic::new("frost/dkg-sign");
+    let initiator = PeerId::random();
+    let sender = PeerId::random();
+
+    let mut participants_keygen = HashMap::new();
+    participants_keygen.insert(sender, derive_identifier(&sender, session_id));
+    let (_shares, public_key_package) = frost_secp256k1::keys::generate_with_dealer(
+        2,
+        2,
+        frost_secp256k1::keys::IdentifierList::Default,
+        frost_secp256k1::rand_core::OsRng,
+    )
+    .expect("dealer keygen");
+    let finalize_payload = KeygenFinalizePayload {
+        initiator,
+        participants_keygen,
+        public_key_package,
+    };
+    let payload = serde_json::to_vec(&finalize_payload).expect("serialize finalize payload");
+    let msg = GossipMessage {
+        session_id,
+        round_kind: RoundKind::KeygenFinalize,
+        threshold: (2, 2),
+        payload,
+    };
+
+    let logs = SharedBuffer::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(Level::WARN)
+        .with_writer(logs.clone())
+        .with_ansi(false)
+        .without_time()
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    handle_gossip(
+        &mut swarm,
+        &mut state,
+        gossip_event(sender, &topic, &msg, 1),
+    );
+
+    assert!(
+        !state.sessions.contains_key(&session_id),
+        "finalize from unknown session must not create session state"
+    );
+    assert!(logs.contents().contains("gossip part3 aborted, session not found"));
+}

@@ -16,7 +16,7 @@ use frost::handlers::{
     handle_connection_established, handle_gossip, handle_identify, handle_mdns, handle_ping,
     handle_request_response,
 };
-use frost::state::AppState;
+use frost::state::{AppState, SessionState};
 const LISTEN_ADDR: &str = "/ip4/0.0.0.0/tcp/0";
 const FROST_TOPIC: &str = "frost/dkg-sign";
 
@@ -111,6 +111,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 }
                 if sub_count >= min_gossip_peers {
                     let session_id = Uuid::new_v4();
+                    let mut session = SessionState::new(threshold);
+                    session.public.initiator = Some(*swarm.local_peer_id());
+                    app_state.sessions.insert(session_id, session);
+
                     let msg = GossipMessage {
                         session_id,
                         round_kind: RoundKind::KeygenInit,

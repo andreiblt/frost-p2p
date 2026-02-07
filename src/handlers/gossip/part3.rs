@@ -2,7 +2,7 @@ use libp2p::{PeerId, Swarm, gossipsub};
 use tracing::warn;
 
 use crate::behaviour::{FrostBehaviour, GossipMessage, KeygenFinalizePayload, RoundKind};
-use crate::state::{AppState, SessionState};
+use crate::state::AppState;
 
 pub fn handle(
     swarm: &mut Swarm<FrostBehaviour>,
@@ -23,95 +23,54 @@ pub fn handle(
             }
         }
     };
-    let curr_session = state
-        .sessions
-        .entry(msg.session_id)
-        .or_insert_with(|| SessionState::new(msg.threshold));
+    let curr_session = match state.sessions.get_mut(&msg.session_id) {
+        Some(v) => v,
+        None => {
+            warn!("gossip part3 aborted, session not found");
+            return;
+        }
+    };
 
     if let Some(finalize_payload) = finalize_payload {
-        let has_existing_participants = !curr_session.public.participants_keygen.is_empty();
-        if has_existing_participants {
-            if !curr_session.public.participants_keygen.contains_key(&sender_peer) {
-                warn!("gossip part3 aborted, finalize sender not in keygen participants");
+        if !curr_session.public.participants_keygen.contains_key(&sender_peer) {
+            warn!("gossip part3 aborted, finalize sender not in keygen participants");
+            return;
+        }
+
+        if finalize_payload.participants_keygen.len() != curr_session.public.participants_keygen.len()
+        {
+            warn!("gossip part3 aborted, finalize participant set size mismatch");
+            return;
+        }
+
+        if let Some(existing_initiator) = curr_session.public.initiator {
+            if existing_initiator != finalize_payload.initiator {
+                warn!("gossip part3 aborted, finalize initiator mismatch");
                 return;
-            }
-
-            if let Some(existing_initiator) = curr_session.public.initiator {
-                if existing_initiator != finalize_payload.initiator {
-                    warn!("gossip part3 aborted, finalize initiator mismatch");
-                    return;
-                }
-            } else {
-                curr_session.public.initiator = Some(finalize_payload.initiator);
-            }
-
-            if finalize_payload
-                .participants_keygen
-                .keys()
-                .any(|peer| !curr_session.public.participants_keygen.contains_key(peer))
-            {
-                warn!("gossip part3 aborted, finalize payload includes unknown participants");
-                return;
-            }
-
-            for (peer, identifier) in &finalize_payload.participants_keygen {
-                let existing_identifier = match curr_session.public.participants_keygen.get(peer) {
-                    Some(v) => v,
-                    None => {
-                        warn!("gossip part3 aborted, finalize participant consistency check failed");
-                        return;
-                    }
-                };
-                if existing_identifier != identifier {
-                    warn!("gossip part3 aborted, finalize participant identifier mismatch");
-                    return;
-                }
             }
         } else {
-            if let Some(existing_initiator) = curr_session.public.initiator {
-                if existing_initiator != finalize_payload.initiator {
-                    warn!("gossip part3 aborted, finalize initiator mismatch");
-                    return;
-                }
-            } else {
-                curr_session.public.initiator = Some(finalize_payload.initiator);
-            }
+            curr_session.public.initiator = Some(finalize_payload.initiator);
+        }
 
-            let sender_identifier = match finalize_payload.participants_keygen.get(&sender_peer) {
-                Some(v) => *v,
+        for (peer, identifier) in &curr_session.public.participants_keygen {
+            let incoming_identifier = match finalize_payload.participants_keygen.get(peer) {
+                Some(v) => v,
                 None => {
-                    warn!("gossip part3 aborted, finalize sender missing from participants");
+                    warn!("gossip part3 aborted, finalize payload missing known participant");
                     return;
                 }
             };
-            let expected_sender_identifier = match frost_secp256k1::Identifier::derive(
-                [
-                    b"frost-id",
-                    msg.session_id.to_string().as_bytes(),
-                    sender_peer.to_bytes().as_ref(),
-                ]
-                .concat()
-                .as_slice(),
-            ) {
-                Ok(v) => v,
-                Err(err) => {
-                    warn!(%err, "gossip part3 aborted, finalize sender identifier derive failed");
-                    return;
-                }
-            };
-            if sender_identifier != expected_sender_identifier {
-                warn!("gossip part3 aborted, finalize sender identifier mismatch");
+            if incoming_identifier != identifier {
+                warn!("gossip part3 aborted, finalize participant identifier mismatch");
                 return;
             }
-
-            curr_session.public.participants_keygen = finalize_payload.participants_keygen;
         }
 
         if curr_session.public.public_key_package.is_none() {
             curr_session.public.public_key_package = Some(finalize_payload.public_key_package);
         }
     } else if curr_session.public.initiator.is_none() {
-        warn!("gossip part3 aborted, session bootstrap data missing");
+        warn!("gossip part3 aborted, initiator not set");
         return;
     }
 
