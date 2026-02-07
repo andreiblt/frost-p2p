@@ -16,6 +16,11 @@ pub fn handle(
 ) {
     let (min, max) = msg.threshold;
     info!("gossip init: local_peer={peer_id}");
+
+    if state.sessions.contains_key(&msg.session_id) {
+        return;
+    }
+
     let session = state
         .sessions
         .entry(msg.session_id)
