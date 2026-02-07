@@ -35,7 +35,7 @@ pub fn handle(
         warn!("gossip sign part2 ignored, only participants can produce signing share");
         return;
     }
-    let signing_message = match &curr_session.public.signing_message {
+    let signing_message = match curr_session.public.signing_message.clone() {
         Some(v) => v,
         None => {
             warn!("gossip sign part2 aborted, signing message not set");
@@ -50,16 +50,9 @@ pub fn handle(
         }
     };
     let peer_identifier = match curr_session.public.participants_keygen.get(&local_peer) {
-        Some(v) => v,
+        Some(v) => *v,
         None => {
             warn!("gossip sign part2 aborted, peer identifier not found for participant");
-            return;
-        }
-    };
-    let signing_nonces = match curr_session.private.sign_nonces.get(peer_identifier) {
-        Some(v) => v,
-        None => {
-            warn!("gossip sign part2 aborted, signing nonces not found for participant");
             return;
         }
     };
@@ -74,12 +67,23 @@ pub fn handle(
         warn!("gossip sign part2 aborted, signing package message mismatch");
         return;
     }
-    if signing_package.signing_commitment(peer_identifier).is_none() {
+    if signing_package
+        .signing_commitment(&peer_identifier)
+        .is_none()
+    {
         return;
     }
 
+    let signing_nonces = match curr_session.private.sign_nonces.remove(&peer_identifier) {
+        Some(v) => v,
+        None => {
+            warn!("gossip sign part2 aborted, signing nonces not found for participant");
+            return;
+        }
+    };
+
     let signature_share =
-        match frost_secp256k1::round2::sign(&signing_package, signing_nonces, &key_package) {
+        match frost_secp256k1::round2::sign(&signing_package, &signing_nonces, &key_package) {
             Ok(v) => v,
             Err(err) => {
                 warn!(%err, "gossip sign part2 aborted, failed to produce signature share");

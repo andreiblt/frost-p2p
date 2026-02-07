@@ -214,3 +214,85 @@ async fn sign_shares_rejects_mismatched_signing_package_message() {
 
     let _ = fs::remove_file(&key_path);
 }
+
+#[tokio::test]
+async fn sign_shares_consumes_nonces_once() {
+    let mut swarm = build_swarm();
+    let mut state = AppState::new();
+    let session_id = Uuid::new_v4();
+    let topic = gossipsub::IdentTopic::new("frost/dkg-sign");
+    let local_peer = *swarm.local_peer_id();
+    let initiator = PeerId::random();
+    let other_peer = PeerId::random();
+    let local_id = derive_identifier(&local_peer, session_id);
+    let other_id = derive_identifier(&other_peer, session_id);
+
+    let ids = vec![local_id, other_id];
+    let (mut shares, _pubkey_package) = frost_secp256k1::keys::generate_with_dealer(
+        2,
+        2,
+        frost_secp256k1::keys::IdentifierList::Custom(&ids),
+        frost_secp256k1::rand_core::OsRng,
+    )
+    .expect("dealer keygen");
+    let secret_share = shares.remove(&local_id).expect("local share");
+    let key_package = frost_secp256k1::keys::KeyPackage::try_from(secret_share).expect("key pkg");
+
+    fs::create_dir_all("frost_secrets").expect("create frost_secrets");
+    let key_path = format!("frost_secrets/{session_id}-{local_peer}.keypkg");
+    let key_bytes = key_package.serialize().expect("serialize key pkg");
+    fs::write(&key_path, key_bytes).expect("write key pkg");
+
+    let (nonces, local_commitments) = frost_secp256k1::round1::commit(
+        key_package.signing_share(),
+        &mut frost_secp256k1::rand_core::OsRng,
+    );
+    let (_unused_nonces, other_commitments) = frost_secp256k1::round1::commit(
+        key_package.signing_share(),
+        &mut frost_secp256k1::rand_core::OsRng,
+    );
+    let mut commitments = BTreeMap::new();
+    commitments.insert(local_id, local_commitments);
+    commitments.insert(other_id, other_commitments);
+
+    let signing_package = frost_secp256k1::SigningPackage::new(commitments, b"approved-message");
+    let payload = signing_package.serialize().expect("serialize signing package");
+
+    let mut session = SessionState::new((2, 2));
+    session.public.initiator = Some(initiator);
+    session.public.signing_message = Some(b"approved-message".to_vec());
+    session.public.participants_keygen.insert(local_peer, local_id);
+    session.private.sign_nonces.insert(local_id, nonces);
+    state.sessions.insert(session_id, session);
+
+    let msg = GossipMessage {
+        session_id,
+        round_kind: RoundKind::SignShares,
+        threshold: (2, 2),
+        payload: payload.clone(),
+    };
+    handle_gossip(
+        &mut swarm,
+        &mut state,
+        gossip_event(initiator, &topic, &msg, 1),
+    );
+
+    let session = state.sessions.get(&session_id).expect("session");
+    assert!(
+        !session.private.sign_nonces.contains_key(&local_id),
+        "nonce must be consumed after first successful signing share generation"
+    );
+
+    handle_gossip(
+        &mut swarm,
+        &mut state,
+        gossip_event(initiator, &topic, &msg, 2),
+    );
+    let session = state.sessions.get(&session_id).expect("session");
+    assert!(
+        !session.private.sign_nonces.contains_key(&local_id),
+        "replayed SignShares must not resurrect or reuse consumed nonce"
+    );
+
+    let _ = fs::remove_file(&key_path);
+}
