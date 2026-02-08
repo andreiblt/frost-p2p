@@ -134,7 +134,7 @@ pub fn handle_request(
             };
 
             let (secret_pkg, pub_pkg) = match frost_secp256k1::keys::dkg::part3(
-                &round2_secret_pkg,
+                round2_secret_pkg,
                 &round1_pkgs,
                 round2_pkgs,
             ) {

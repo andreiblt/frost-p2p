@@ -83,7 +83,7 @@ pub fn handle(
     };
 
     let signature_share =
-        match frost_secp256k1::round2::sign(&signing_package, &signing_nonces, &key_package) {
+        match frost_secp256k1::round2::sign(&signing_package, signing_nonces, &key_package) {
             Ok(v) => v,
             Err(err) => {
                 warn!(%err, "gossip sign part2 aborted, failed to produce signature share");

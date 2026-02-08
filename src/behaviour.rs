@@ -53,7 +53,7 @@ pub struct GossipMessage {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct KeygenInitPayload {
     pub initiator: PeerId,
-    pub participants: Vec<PeerId>,
+    pub participants: Vec<PeerId>, // maybe use hashset
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

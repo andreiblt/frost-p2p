@@ -73,8 +73,8 @@ pub fn handle(
         };
         participants_keygen.insert(*participant, participant_identifier);
     }
-    let current_peer_identifier = match participants_keygen.get(&peer_id).copied() {
-        Some(v) => v,
+    let current_peer_identifier = match participants_keygen.get(&peer_id) {
+        Some(v) => *v,
         None => {
             warn!("part 1 aborted, local peer identifier missing from allowlist");
             return;
@@ -102,7 +102,7 @@ pub fn handle(
     ) {
         Ok(v) => v,
         Err(err) => {
-            warn!(%err, "part1 aborted, dkg part1 failed");
+            warn!(%err, "part1 aborted, DKG part1 failed");
             return;
         }
     };
@@ -133,7 +133,13 @@ pub fn handle(
         payload,
     };
 
-    let bytes = serde_json::to_vec(&out).expect("encode gossip msg");
+    let bytes = match serde_json::to_vec(&out) {
+        Ok(v) => v,
+        Err(err) => {
+            warn!(%err, "part1 aborted, gossip message serialize failed");
+            return;
+        }
+    };
     let publish_res = swarm
         .behaviour_mut()
         .gossipsub

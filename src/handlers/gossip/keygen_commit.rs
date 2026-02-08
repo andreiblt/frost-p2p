@@ -100,15 +100,18 @@ pub fn handle(
             return;
         }
     };
+
     if expected_sender_identifier != sender_identifier {
         warn!("part1 aborted, sender identifier mismatch");
         return;
     }
+
     session
         .public
         .round1_pub_pkgs
         .entry(sender_identifier)
         .or_insert(incoming_package);
+
     info!(
         "gossip part1 stored: session_id={}, total_pkgs={}",
         msg.session_id,
